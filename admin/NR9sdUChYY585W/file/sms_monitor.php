@@ -24,7 +24,15 @@ if ($search !== '') {
     $like = "%{$search}%";
     array_push($params, $like, $like, $like);
 }
-$sql .= " ORDER BY s.received_at DESC LIMIT 100";
+$page = max(1, (int)($_GET['page'] ?? 1));
+$perPage = 50;
+$countSql = str_replace('SELECT s.*, c.name AS country_name, o.name AS operator_name, u.name AS user_name', 'SELECT COUNT(*)', $sql);
+$cs = $pdo->prepare($countSql);
+$cs->execute($params);
+$totalRows = (int)$cs->fetchColumn();
+$totalPages = max(1, (int)ceil($totalRows / $perPage));
+$page = min($page, $totalPages);
+$sql .= " ORDER BY s.received_at DESC LIMIT " . $perPage . " OFFSET " . (($page - 1) * $perPage);
 
 $st = $pdo->prepare($sql);
 $st->execute($params);
@@ -62,6 +70,11 @@ renderAdminHeader('SMS Monitoring & Global Logs', 'sms_monitor');
         <?php endforeach; ?>
       </tbody>
     </table>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;align-items:center;">
+    <span style="color:var(--muted);font-size:13px;">Page <?= $page ?> of <?= $totalPages ?> (<?= number_format($totalRows) ?> rows)</span>
+    <?php if ($page > 1): ?><a class="btn btn-outline" href="?status=<?= urlencode($statusFilter) ?>&q=<?= urlencode($search) ?>&page=<?= $page - 1 ?>">Previous</a><?php endif; ?>
+    <?php if ($page < $totalPages): ?><a class="btn btn-outline" href="?status=<?= urlencode($statusFilter) ?>&q=<?= urlencode($search) ?>&page=<?= $page + 1 ?>">Next</a><?php endif; ?>
   </div>
 </div>
 <?php renderAdminFooter(); ?>

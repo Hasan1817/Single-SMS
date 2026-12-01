@@ -4,92 +4,53 @@ declare(strict_types=1);
 function renderAgentHeader(string $pageTitle, string $active): void
 {
     $name = Security::e($_SESSION['auth_name'] ?? 'Agent');
+    $ic = [
+        'menu'   => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
+        'grid'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>',
+        'users'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+        'wallet' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
+        'term'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>',
+        'user'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+        'shield' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
+        'out'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+        'chat'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+    ];
+    $nav = [
+        ['dashboard', '/agent/dashboard', 'Dashboard',             'grid'],
+        ['users',     '/agent/users',     'Users & OTP Rates',     'users'],
+        ['payments',  '/agent/payments',  'Payment Management',    'wallet'],
+        ['terminal',  '/agent/terminal',  'Global Terminal',       'term'],
+        ['profile',   '/agent/profile',   'Profile',               'user'],
+        ['security',  '/agent/security',  'Security',              'shield'],
+    ];
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
-<style>
-  :root {
-    --bg: #060d1f; --card: #0c1833; --sidebar: #081229; --border: #1b2f57;
-    --cyan: #00e5ff; --blue: #2563eb; --text: #f1f5f9; --muted: #94a3b8;
-    --ok: #10b981; --err: #ef4444; --warn: #f59e0b;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-  body { background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
-  .sidebar {
-    width: 235px; background: var(--sidebar); border-right: 1px solid var(--border);
-    padding: 20px 14px; position: fixed; top: 0; bottom: 0; left: 0; z-index: 50;
-    transition: transform .25s ease;
-  }
-  .brand {
-    font-size: 20px; font-weight: 800; letter-spacing: 1px; padding: 4px 10px 18px;
-    border-bottom: 1px solid var(--border); margin-bottom: 14px;
-    background: linear-gradient(90deg, var(--cyan), #60a5fa);
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-  }
-  .nav a {
-    display: block; padding: 11px 14px; color: var(--muted); text-decoration: none;
-    border-radius: 10px; margin-bottom: 6px; font-size: 14px; font-weight: 500;
-  }
-  .nav a:hover, .nav a.active { background: rgba(0,229,255,0.12); color: var(--cyan); }
-  .main { margin-left: 235px; flex: 1; display: flex; flex-direction: column; min-width: 0; }
-  .topbar {
-    height: 58px; background: var(--sidebar); border-bottom: 1px solid var(--border);
-    padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
-    position: sticky; top: 0; z-index: 40;
-  }
-  .menu-btn { display: none; background: none; border: 1px solid var(--border); color: var(--text); padding: 6px 10px; border-radius: 8px; cursor: pointer; }
-  .content { padding: 20px; max-width: 1280px; width: 100%; margin: 0 auto; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 14px; margin-bottom: 20px; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 18px; margin-bottom: 18px; }
-  .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
-  .stat-val { font-size: 22px; font-weight: 700; color: var(--cyan); margin-top: 6px; }
-  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
-  input, select { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border); background: #071126; color: var(--text); font-size: 14px; }
-  .btn { padding: 9px 15px; border: none; border-radius: 9px; font-weight: 600; font-size: 13px; cursor: pointer; text-decoration: none; display: inline-block; }
-  .btn-primary { background: linear-gradient(90deg, var(--cyan), var(--blue)); color: #041024; }
-  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
-  .btn-danger { background: rgba(239,68,68,0.18); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; }
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 10px 11px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: var(--muted); font-weight: 600; }
-  .badge { padding: 3px 9px; border-radius: 20px; font-size: 11px; font-weight: 600; }
-  .b-ok { background: rgba(16,185,129,0.16); color: #34d399; }
-  .b-warn { background: rgba(245,158,11,0.16); color: #fbbf24; }
-  .b-err { background: rgba(239,68,68,0.16); color: #f87171; }
-  .alert-ok { background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.4); color: #6ee7b7; padding: 11px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; }
-  .alert-err { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; padding: 11px 14px; border-radius: 10px; margin-bottom: 14px; font-size: 13px; }
-  @media (max-width: 860px) {
-    .sidebar { transform: translateX(-100%); }
-    .sidebar.open { transform: translateX(0); }
-    .main { margin-left: 0; }
-    .menu-btn { display: inline-block; }
-  }
-</style>
+<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="/assets/css/app.css">
 </head>
-<body>
+<body class="panel-app">
+  <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
   <aside class="sidebar" id="agSidebar">
-    <div class="brand">SMS MONSTER</div>
-    <nav class="nav">
-      <a href="/agent/dashboard" class="<?= $active === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
-      <a href="/agent/users" class="<?= $active === 'users' ? 'active' : '' ?>">Users & OTP Rates</a>
-      <a href="/agent/payments" class="<?= $active === 'payments' ? 'active' : '' ?>">Payment Management</a>
-      <a href="/agent/terminal" class="<?= $active === 'terminal' ? 'active' : '' ?>">Global Terminal</a>
-      <a href="/logout" style="color:#f87171;margin-top:18px;">Logout</a>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
+    <nav class="nav" aria-label="Agent menu">
+      <?php foreach ($nav as [$key, $href, $label, $icon]): ?>
+      <a href="<?= $href ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
+      <?php endforeach; ?>
+      <a href="/logout" class="nav-logout"><?= $ic['out'] ?>Logout</a>
     </nav>
   </aside>
   <div class="main">
     <header class="topbar">
-      <div style="display:flex;align-items:center;gap:12px;">
-        <button class="menu-btn" onclick="document.getElementById('agSidebar').classList.toggle('open')">☰</button>
-        <strong><?= Security::e($pageTitle) ?></strong>
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+        <button class="menu-btn" onclick="toggleSidebar('agSidebar')" aria-label="Open menu"><?= $ic['menu'] ?></button>
+        <span class="page-title"><?= Security::e($pageTitle) ?></span>
       </div>
-      <div style="font-size:13px;color:var(--muted);">Agent: <?= $name ?></div>
+      <div class="user-chip"><span class="avatar" aria-hidden="true"><?= $ic['user'] ?></span><span class="user-name">Agent: <?= $name ?></span></div>
     </header>
     <main class="content">
 <?php
@@ -97,5 +58,8 @@ function renderAgentHeader(string $pageTitle, string $active): void
 
 function renderAgentFooter(): void
 {
-    echo '</main></div>' . Security::renderSourceProtection() . '</body></html>';
+    echo '</main></div>'
+        . '<script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>'
+        . '<script src="/assets/js/app.js"></script>'
+        . Security::renderSourceProtection() . '</body></html>';
 }

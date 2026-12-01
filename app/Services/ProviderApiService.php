@@ -7,7 +7,7 @@ class ProviderApiService
     private string $apiKey;
     private bool $isAgentApi;
     private int $timeout = 6;
-    private int $maxRetries = 0;
+    private int $maxRetries = 2;
 
     public function __construct(string $baseUrl, string $apiKey)
     {
@@ -157,8 +157,8 @@ class ProviderApiService
                 CURLOPT_TIMEOUT        => $this->timeout,
                 CURLOPT_CONNECTTIMEOUT => 4,
                 CURLOPT_HTTPHEADER     => $headers,
-                CURLOPT_SSL_VERIFYPEER => false,
-                CURLOPT_SSL_VERIFYHOST => 0,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
             ]);
 
             if (strtoupper($method) === 'POST') {
@@ -188,7 +188,8 @@ class ProviderApiService
             }
 
             if ($attempt <= $this->maxRetries) {
-                usleep(200000);
+                // Exponential backoff between retries (0.2s, 0.4s, ...)
+                usleep(200000 * (1 << ($attempt - 1)));
             }
         }
 

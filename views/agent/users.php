@@ -31,10 +31,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
                 $pdo->beginTransaction();
                 $stmt = $pdo->prepare("
-                    INSERT INTO users (agent_id, name, email, telegram_username, whatsapp_number, login_key_hash, login_key_encrypted, otp_rate, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active')
+                    INSERT INTO users (agent_id, name, email, telegram_username, whatsapp_number, login_key_hash, login_key_encrypted, login_key_fingerprint, otp_rate, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
                 ");
-                $stmt->execute([$agentId, $name, $email, $tg, $wa, $keyHash, $keyEnc, $rate]);
+                $stmt->execute([$agentId, $name, $email, $tg, $wa, $keyHash, $keyEnc, Security::loginKeyFingerprint($plainKey), $rate]);
                 $uid = (int)$pdo->lastInsertId();
 
                 $pdo->prepare("INSERT INTO user_balances (user_id) VALUES (?)")->execute([$uid]);
@@ -66,13 +66,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         }
     }
 
-    if ($action === 'reset_key') {
+    if ($action === 'reset_key' || $action === 'approve_reset_request') {
         $uid = (int)($_POST['user_id'] ?? 0);
         $newKey = Security::generateLoginKey();
-        $upd = $pdo->prepare("UPDATE users SET login_key_hash = ?, login_key_encrypted = ? WHERE id = ? AND agent_id = ?");
-        $upd->execute([password_hash($newKey, PASSWORD_BCRYPT), Security::encrypt($newKey), $uid, $agentId]);
+        $upd = $pdo->prepare("UPDATE users SET login_key_hash = ?, login_key_encrypted = ?, login_key_fingerprint = ? WHERE id = ? AND agent_id = ?");
+        $upd->execute([password_hash($newKey, PASSWORD_BCRYPT), Security::encrypt($newKey), Security::loginKeyFingerprint($newKey), $uid, $agentId]);
         if ($upd->rowCount() > 0) {
+            if ($action === 'approve_reset_request') {
+                try { $pdo->prepare("UPDATE key_reset_requests SET status='completed', processed_by_agent_id=?, processed_at=NOW() WHERE user_id=? AND status='pending'")->execute([$agentId, $uid]); } catch (Throwable $e) {}
+                try { $pdo->prepare("INSERT INTO notifications (recipient_role, recipient_id, title, message) VALUES ('user', ?, 'Login Key Reset', 'Your Login Key was reset by your Agent. Please collect the new key from your Agent.')")->execute([$uid]); } catch (Throwable $e) {}
+            }
             $msg = "New Login Key for User #{$uid}: {$newKey}";
+        }
+    }
+
+    if ($action === 'edit_user') {
+        $uid = (int)($_POST['user_id'] ?? 0);
+        $name = trim($_POST['name'] ?? '');
+        $email = strtolower(trim($_POST['email'] ?? ''));
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $err = 'Valid Name and Email are required.';
+        } else {
+            try {
+                $pdo->prepare("UPDATE users SET name=?, email=?, telegram_username=?, whatsapp_number=? WHERE id=? AND agent_id=?")
+                    ->execute([$name, $email, trim($_POST['telegram_username'] ?? ''), trim($_POST['whatsapp_number'] ?? ''), $uid, $agentId]);
+                $msg = "User #{$uid} updated.";
+            } catch (Throwable $e) { $err = 'Email already exists.'; }
         }
     }
 
@@ -95,11 +114,32 @@ $uStmt = $pdo->prepare("
 $uStmt->execute([$agentId]);
 $users = $uStmt->fetchAll();
 
+$resetReqs = [];
+try {
+    $rr = $pdo->prepare("SELECT k.*, u.name AS user_name FROM key_reset_requests k JOIN users u ON u.id=k.user_id WHERE u.agent_id=? AND k.status='pending' ORDER BY k.id DESC");
+    $rr->execute([$agentId]);
+    $resetReqs = $rr->fetchAll();
+} catch (Throwable $e) {}
+$viewUser = null; $editUser = null; $historyRows = [];
+foreach ($users as $u) {
+    if ((int)$u['id'] === (int)($_GET['view'] ?? 0)) { $viewUser = $u; }
+    if ((int)$u['id'] === (int)($_GET['edit'] ?? 0)) { $editUser = $u; }
+}
+if ((int)($_GET['history'] ?? 0) > 0) {
+    $hs = $pdo->prepare("SELECT pr.*, pm.name AS method_name FROM payment_requests pr JOIN user_payment_accounts upa ON upa.id=pr.payment_account_id JOIN payment_methods pm ON pm.id=upa.payment_method_id WHERE pr.user_id=? AND pr.agent_id=? ORDER BY pr.id DESC");
+    $hs->execute([(int)$_GET['history'], $agentId]);
+    $historyRows = $hs->fetchAll();
+}
 $csrf = Security::csrfToken();
 renderAgentHeader('User Management & Rates', 'users');
 ?>
 <?php if ($msg): ?><div class="alert-ok"><?= Security::e($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert-err"><?= Security::e($err) ?></div><?php endif; ?>
+<?php if ($resetReqs): ?><div class="card"><h3 style="margin-bottom:10px;">Pending Login Key Reset Requests</h3>
+<?php foreach ($resetReqs as $rq): ?><form method="POST" style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;"><input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>"><input type="hidden" name="action" value="approve_reset_request"><input type="hidden" name="user_id" value="<?= (int)$rq['user_id'] ?>"><span><?= Security::e($rq['user_name']) ?> (#<?= (int)$rq['user_id'] ?>) requested <?= Security::e($rq['requested_at']) ?></span><button class="btn btn-primary">Approve & Generate New Key</button></form><?php endforeach; ?></div><?php endif; ?>
+<?php if ($viewUser): ?><div class="card"><h3 style="margin-bottom:10px;">User #<?= (int)$viewUser['id'] ?></h3><p><strong><?= Security::e($viewUser['name']) ?></strong> — <?= Security::e($viewUser['email']) ?><br>Telegram: <?= Security::e($viewUser['telegram_username'] ?? '-') ?> | WhatsApp: <?= Security::e($viewUser['whatsapp_number'] ?? '-') ?><br>Rate: $<?= number_format((float)$viewUser['otp_rate'], 4) ?> | SMS: <?= number_format((int)$viewUser['total_sms']) ?> | Balance: $<?= number_format((float)$viewUser['balance'], 4) ?> | Status: <?= Security::e($viewUser['status']) ?> | Registered: <?= Security::e($viewUser['created_at'] ?? '-') ?></p></div><?php endif; ?>
+<?php if ($editUser): ?><div class="card"><h3 style="margin-bottom:12px;">Edit User #<?= (int)$editUser['id'] ?></h3><form method="POST"><input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>"><input type="hidden" name="action" value="edit_user"><input type="hidden" name="user_id" value="<?= (int)$editUser['id'] ?>"><div class="form-grid"><div><label>Name *</label><input name="name" value="<?= Security::e($editUser['name']) ?>" required></div><div><label>Email *</label><input type="email" name="email" value="<?= Security::e($editUser['email']) ?>" required></div><div><label>Telegram</label><input name="telegram_username" value="<?= Security::e($editUser['telegram_username'] ?? '') ?>"></div><div><label>WhatsApp</label><input name="whatsapp_number" value="<?= Security::e($editUser['whatsapp_number'] ?? '') ?>"></div></div><button class="btn btn-primary" style="margin-top:12px;">Save User</button></form></div><?php endif; ?>
+<?php if ($historyRows): ?><div class="card"><h3 style="margin-bottom:10px;">Payment History</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Period</th><th>Amount</th><th>Method</th><th>Status</th></tr></thead><tbody><?php foreach ($historyRows as $hr): ?><tr><td>#<?= (int)$hr['id'] ?></td><td><?= Security::e($hr['billing_period']) ?></td><td>$<?= number_format((float)$hr['amount'], 4) ?></td><td><?= Security::e($hr['method_name']) ?></td><td><?= Security::e(strtoupper($hr['status'])) ?></td></tr><?php endforeach; ?></tbody></table></div></div><?php endif; ?>
 
 <div class="card">
   <h3 style="margin-bottom:14px;">Create New User</h3>
@@ -143,6 +183,9 @@ renderAgentHeader('User Management & Rates', 'users');
           <td style="color:var(--cyan);font-weight:700;">$<?= number_format((float)$u['balance'], 4) ?></td>
           <td><span class="badge <?= $u['status'] === 'active' ? 'b-ok' : 'b-err' ?>"><?= Security::e($u['status']) ?></span></td>
           <td style="white-space:nowrap;">
+            <a class="btn btn-outline" style="padding:5px 9px;" href="?view=<?= $u['id'] ?>">View</a>
+            <a class="btn btn-outline" style="padding:5px 9px;" href="?edit=<?= $u['id'] ?>">Edit</a>
+            <a class="btn btn-outline" style="padding:5px 9px;" href="?history=<?= $u['id'] ?>">Payments</a>
             <form method="POST" style="display:inline;">
               <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
               <input type="hidden" name="action" value="reset_key">

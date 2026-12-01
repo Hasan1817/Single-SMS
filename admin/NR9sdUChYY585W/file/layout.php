@@ -5,171 +5,62 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
 {
     $base = '/' . ADMIN_SECRET_PATH;
     $name = Security::e($_SESSION['auth_name'] ?? 'Super Admin');
+    $ic = [
+        'menu'    => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
+        'grid'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>',
+        'users'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+        'user'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>',
+        'server'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><line x1="6" y1="6" x2="6.01" y2="6"/><line x1="6" y1="18" x2="6.01" y2="18"/></svg>',
+        'globe'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+        'upload'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+        'activity'=> '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>',
+        'chart'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>',
+        'wallet'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/></svg>',
+        'gear'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>',
+        'out'     => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+        'chat'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+    ];
+    $nav = [
+        ['dashboard',       '/dashboard',       'Dashboard',             'grid'],
+        ['agents',          '/agents',          'Agents',                'users'],
+        ['users',           '/users',           'Users',                 'user'],
+        ['providers',       '/providers',       'Providers & API',       'server'],
+        ['operators',       '/operators',       'Countries & Operators', 'globe'],
+        ['numbers',         '/numbers',         'Number TXT Upload',     'upload'],
+        ['sms_monitor',     '/sms-monitor',     'SMS Monitoring',        'activity'],
+        ['reports',         '/reports',         'Financial Reports',     'chart'],
+        ['payments_config', '/payments-config', 'Payment Config',        'wallet'],
+        ['settings',        '/settings',        'Settings & Audit Logs', 'gear'],
+    ];
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
-<style>
-  :root {
-    --bg: #060d1f;
-    --card: #0c1833;
-    --sidebar: #081229;
-    --border: #1b2f57;
-    --cyan: #00e5ff;
-    --blue: #2563eb;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-    --success: #10b981;
-    --danger: #ef4444;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-  body { background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
-
-  .sidebar {
-    width: 240px;
-    background: var(--sidebar);
-    border-right: 1px solid var(--border);
-    padding: 20px 14px;
-    display: flex;
-    flex-direction: column;
-    position: fixed;
-    top: 0; bottom: 0; left: 0;
-    z-index: 50;
-    transition: transform 0.25s ease;
-  }
-  .brand {
-    font-size: 20px;
-    font-weight: 800;
-    letter-spacing: 1px;
-    background: linear-gradient(90deg, var(--cyan), #60a5fa);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    padding: 4px 10px 20px;
-    border-bottom: 1px solid var(--border);
-    margin-bottom: 16px;
-  }
-  .nav a {
-    display: block;
-    padding: 11px 14px;
-    color: var(--muted);
-    text-decoration: none;
-    border-radius: 10px;
-    margin-bottom: 6px;
-    font-size: 14px;
-    font-weight: 500;
-  }
-  .nav a:hover, .nav a.active {
-    background: rgba(0, 229, 255, 0.12);
-    color: var(--cyan);
-  }
-  .main {
-    margin-left: 240px;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-  .topbar {
-    height: 60px;
-    background: var(--sidebar);
-    border-bottom: 1px solid var(--border);
-    padding: 0 20px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    position: sticky;
-    top: 0;
-    z-index: 40;
-  }
-  .menu-btn {
-    display: none;
-    background: none;
-    border: 1px solid var(--border);
-    color: var(--text);
-    padding: 6px 10px;
-    border-radius: 8px;
-    cursor: pointer;
-  }
-  .content { padding: 22px; max-width: 1320px; width: 100%; margin: 0 auto; }
-  .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 22px; }
-  .card {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-    margin-bottom: 20px;
-  }
-  .stat-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; }
-  .stat-val { font-size: 24px; font-weight: 700; color: var(--cyan); margin-top: 6px; }
-  .btn {
-    padding: 10px 16px;
-    border: none;
-    border-radius: 9px;
-    font-weight: 600;
-    font-size: 13px;
-    cursor: pointer;
-    text-decoration: none;
-    display: inline-block;
-  }
-  .btn-primary { background: linear-gradient(90deg, var(--cyan), var(--blue)); color: #041024; }
-  .btn-outline { background: transparent; border: 1px solid var(--border); color: var(--text); }
-  .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
-  input, select {
-    width: 100%;
-    padding: 10px 12px;
-    border-radius: 9px;
-    border: 1px solid var(--border);
-    background: #071126;
-    color: var(--text);
-    font-size: 14px;
-  }
-  .table-wrap { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { padding: 11px 12px; border-bottom: 1px solid var(--border); text-align: left; }
-  th { color: var(--muted); font-weight: 600; }
-  .badge { padding: 3px 9px; border-radius: 20px; font-size: 11px; font-weight: 600; }
-  .badge-ok { background: rgba(16,185,129,0.16); color: #34d399; }
-  .badge-err { background: rgba(239,68,68,0.16); color: #f87171; }
-  .alert-ok { background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.4); color: #6ee7b7; padding: 12px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; }
-  .alert-err { background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.4); color: #fca5a5; padding: 12px; border-radius: 10px; margin-bottom: 16px; font-size: 13px; }
-
-  @media (max-width: 860px) {
-    .sidebar { transform: translateX(-100%); }
-    .sidebar.open { transform: translateX(0); }
-    .main { margin-left: 0; }
-    .menu-btn { display: inline-block; }
-  }
-</style>
+<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="/assets/css/app.css">
 </head>
-<body>
+<body class="panel-app">
+  <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
   <aside class="sidebar" id="adminSidebar">
-    <div class="brand">SMS MONSTER</div>
-<nav class="nav">
-      <a href="<?= $base ?>/dashboard" class="<?= $activeMenu === 'dashboard' ? 'active' : '' ?>">Dashboard</a>
-      <a href="<?= $base ?>/agents" class="<?= $activeMenu === 'agents' ? 'active' : '' ?>">Agents</a>
-      <a href="<?= $base ?>/users" class="<?= $activeMenu === 'users' ? 'active' : '' ?>">Users</a>
-      <a href="<?= $base ?>/providers" class="<?= $activeMenu === 'providers' ? 'active' : '' ?>">Providers & API</a>
-      <a href="<?= $base ?>/operators" class="<?= $activeMenu === 'operators' ? 'active' : '' ?>">Countries & Operators</a>
-      <a href="<?= $base ?>/numbers" class="<?= $activeMenu === 'numbers' ? 'active' : '' ?>">Number TXT Upload</a>
-      <a href="<?= $base ?>/sms-monitor" class="<?= $activeMenu === 'sms_monitor' ? 'active' : '' ?>">SMS Monitoring</a>
-      <a href="<?= $base ?>/reports" class="<?= $activeMenu === 'reports' ? 'active' : '' ?>">Financial Reports</a>
-      <a href="<?= $base ?>/payments-config" class="<?= $activeMenu === 'payments_config' ? 'active' : '' ?>">Payment Config</a>
-      <a href="<?= $base ?>/settings" class="<?= $activeMenu === 'settings' ? 'active' : '' ?>">Settings & Audit Logs</a>
-      <a href="/logout" style="color:#f87171;margin-top:20px;">Logout</a>
+    <div class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
+    <nav class="nav" aria-label="Admin menu">
+      <?php foreach ($nav as [$key, $path, $label, $icon]): ?>
+      <a href="<?= $base . $path ?>" class="<?= $activeMenu === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
+      <?php endforeach; ?>
+      <a href="/logout" class="nav-logout"><?= $ic['out'] ?>Logout</a>
     </nav>
   </aside>
 
   <div class="main">
     <header class="topbar">
-      <div style="display:flex;align-items:center;gap:12px;">
-        <button class="menu-btn" onclick="document.getElementById('adminSidebar').classList.toggle('open')">☰</button>
-        <strong><?= Security::e($pageTitle) ?></strong>
+      <div style="display:flex;align-items:center;gap:12px;min-width:0;">
+        <button class="menu-btn" onclick="toggleSidebar('adminSidebar')" aria-label="Open menu"><?= $ic['menu'] ?></button>
+        <span class="page-title"><?= Security::e($pageTitle) ?></span>
       </div>
-      <div style="font-size:13px;color:var(--muted);"><?= $name ?></div>
+      <div class="user-chip"><span class="avatar" aria-hidden="true"><?= $ic['user'] ?></span><span class="user-name"><?= $name ?></span></div>
     </header>
     <main class="content">
 <?php
@@ -180,6 +71,8 @@ function renderAdminFooter(): void
 ?>
     </main>
   </div>
+  <script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="/assets/js/app.js"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>

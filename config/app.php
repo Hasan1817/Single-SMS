@@ -1,14 +1,17 @@
 <?php
 declare(strict_types=1);
 
-define('APP_NAME', 'SMS MONSTER');
-define('APP_ENV', 'development');
+require_once __DIR__ . '/env.php';
 
-// ৩২-বাইট এনক্রিপশন কী (API Key ও Login Key এনক্রিপ্ট করার জন্য)
-define('APP_ENC_KEY', 'S9m#K2pL8vQ4xR7wZ1nB6cF3jH5tY0dG');
+define('APP_NAME', sms_env('APP_NAME', 'SMS MONSTER'));
+define('APP_ENV', sms_env('APP_ENV', 'development'));
 
-// আপনার নির্ধারিত সিক্রেট অ্যাডমিন পাথ
-define('ADMIN_SECRET_PATH', 'admin/NR9sdUChYY585W');
+// 32-byte encryption key (API keys and login keys). Set APP_ENC_KEY in .env.
+// The fallback below is a local-development placeholder only — never use it live.
+define('APP_ENC_KEY', sms_env('APP_ENC_KEY', 'local-dev-only-change-me-32chars!'));
+
+// Secret admin route prefix. Set ADMIN_SECRET_PATH in .env (e.g. admin/<random>).
+define('ADMIN_SECRET_PATH', trim((string)sms_env('ADMIN_SECRET_PATH', 'admin/local-admin'), '/'));
 
 ini_set('session.cookie_httponly', '1');
 ini_set('session.use_only_cookies', '1');
@@ -22,6 +25,7 @@ date_default_timezone_set('UTC');
 if (APP_ENV === 'production') {
     error_reporting(0);
     ini_set('display_errors', '0');
+    ini_set('log_errors', '1');
 } else {
     error_reporting(E_ALL);
     ini_set('display_errors', '1');

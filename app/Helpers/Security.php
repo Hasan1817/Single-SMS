@@ -45,6 +45,16 @@ class Security
         return 'SM-' . strtoupper(bin2hex(random_bytes(12)));
     }
 
+    /**
+     * Deterministic fingerprint of a login key for indexed lookup.
+     * The bcrypt login_key_hash remains the authority; this only narrows
+     * the candidate row so login does not need to scan every user.
+     */
+    public static function loginKeyFingerprint(string $plainKey): string
+    {
+        return hash('sha256', trim($plainKey));
+    }
+
     public static function renderSourceProtection(): string
     {
         return <<<'HTML'

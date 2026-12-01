@@ -5,14 +5,13 @@ require_once __DIR__ . '/layout.php';
 $pdo = Database::getConnection();
 $uid = (int)$_SESSION['auth_id'];
 
-$pdo->prepare("UPDATE notifications SET is_read = 1 WHERE recipient_role='user' AND recipient_id=?")->execute([$uid]);
-
 $st = $pdo->prepare("
-    SELECT pr.*, pm.name AS method_name, upa.account_details, i.invoice_number
+    SELECT pr.*, pm.name AS method_name, upa.account_details, i.invoice_number, pt.created_at AS paid_at
     FROM payment_requests pr
     JOIN user_payment_accounts upa ON upa.id = pr.payment_account_id
     JOIN payment_methods pm ON pm.id = upa.payment_method_id
     LEFT JOIN invoices i ON i.payment_request_id = pr.id
+    LEFT JOIN payment_transactions pt ON pt.payment_request_id = pr.id
     WHERE pr.user_id = ?
     ORDER BY pr.id DESC
 ");
@@ -25,7 +24,7 @@ renderUserHeader('Transaction History', 'transactions');
   <h3 style="margin-bottom:12px;">Payment Transactions</h3>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Invoice</th><th>Period</th><th>SMS</th><th>Amount</th><th>Method</th><th>Status</th><th>Download</th></tr></thead>
+      <thead><tr><th>Invoice</th><th>Period</th><th>SMS</th><th>Amount</th><th>Method</th><th>Payment Account</th><th>Payment Date</th><th>Status</th><th>Download</th></tr></thead>
       <tbody>
         <?php foreach ($rows as $r): ?>
         <tr>
@@ -34,6 +33,8 @@ renderUserHeader('Transaction History', 'transactions');
           <td><?= (int)$r['total_sms'] ?></td>
           <td style="color:var(--cyan);font-weight:700;">$<?= number_format((float)$r['amount'], 4) ?></td>
           <td><?= Security::e($r['method_name']) ?></td>
+          <td><?= Security::e($r['account_details']) ?></td>
+          <td><?= Security::e($r['paid_at'] ?? $r['processed_at'] ?? '-') ?></td>
           <td>
             <?= strtoupper(Security::e($r['status'])) ?>
             <?php if ($r['status']==='rejected' && $r['rejection_reason']): ?>
@@ -43,6 +44,7 @@ renderUserHeader('Transaction History', 'transactions');
           <td>
             <?php if ($r['invoice_number']): ?>
               <a class="btn-sm" href="/invoice?id=<?= urlencode($r['invoice_number']) ?>" target="_blank">Invoice</a>
+              <a class="btn-sm" href="/invoice?id=<?= urlencode($r['invoice_number']) ?>&format=pdf">PDF</a>
             <?php else: ?>—<?php endif; ?>
           </td>
         </tr>

@@ -3,7 +3,14 @@ declare(strict_types=1);
 require_once __DIR__ . '/layout.php';
 
 $pdo = Database::getConnection();
-$summary = null; $err = '';
+$summary = null; $err = ''; $rejectedLines = [];
+
+if (($_GET['download'] ?? '') === 'rejected' && !empty($_SESSION['last_rejected'])) {
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Disposition: attachment; filename="rejected_numbers.txt"');
+    echo implode("\n", $_SESSION['last_rejected']);
+    exit;
+}
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'] ?? '')) {
     $operatorId = (int)($_POST['operator_id'] ?? 0);
@@ -40,19 +47,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
             foreach ($lines as $line) {
                 $raw = preg_replace('/[^0-9+]/', '', trim($line));
-                if (strlen($raw) < 7) { $invalid++; continue; }
+                if (strlen($raw) < 7) { $invalid++; $rejectedLines[] = trim($line); continue; }
                 $intl = str_starts_with($raw, '+') ? $raw : '+' . $raw;
                 $digits = ltrim($intl, '+');
                 $local = str_starts_with($digits, $codeClean) ? substr($digits, strlen($codeClean)) : $digits;
 
                 $insertStmt->execute([$op['provider_id'], $op['country_id'], $op['id'], $batchId, $intl, $local]);
-                if ($insertStmt->rowCount() > 0) { $imported++; } else { $dup++; }
+                if ($insertStmt->rowCount() > 0) { $imported++; } else { $dup++; $rejectedLines[] = trim($line); }
             }
 
             $pdo->prepare("UPDATE number_upload_batches SET imported_count=?, duplicate_count=?, invalid_count=? WHERE id=?")
                 ->execute([$imported, $dup, $invalid, $batchId]);
 
-            $summary = ['total' => $total, 'imported' => $imported, 'dup' => $dup, 'invalid' => $invalid];
+            $_SESSION['last_rejected'] = $rejectedLines;
+            $summary = ['total' => $total, 'imported' => $imported, 'dup' => $dup, 'invalid' => $invalid, 'rejected' => count($rejectedLines)];
         }
     }
 }
@@ -74,8 +82,11 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
     Imported: <?= $summary['imported'] ?> |
     Duplicates: <?= $summary['dup'] ?> |
     Invalid: <?= $summary['invalid'] ?>
+    <?php if (!empty($summary['rejected'])): ?> | <a href="?download=rejected">Download rejected lines (<?= (int)$summary['rejected'] ?>)</a><?php endif; ?>
   </div>
 <?php endif; ?>
+<?php $inv = $pdo->query("SELECT status, COUNT(*) AS c FROM numbers GROUP BY status")->fetchAll(); ?>
+<div class="card"><h3 style="margin-bottom:10px;">Number Inventory</h3><p><?php foreach ($inv as $r): ?><?= Security::e($r['status']) ?>: <?= number_format((int)$r['c']) ?> &nbsp; <?php endforeach; ?></p></div>
 
 <div class="card">
   <h3 style="margin-bottom:14px;">Upload Numbers (.txt — one number per line)</h3>

@@ -96,12 +96,21 @@ $pStmt = $pdo->prepare("
 $pStmt->execute([$agentId]);
 $requests = $pStmt->fetchAll();
 
+$totalPaid = 0.0; $totalPending = 0.0;
+foreach ($requests as $r) {
+    if ($r['status'] === 'approved') { $totalPaid += (float)$r['amount']; }
+    if ($r['status'] === 'pending') { $totalPending += (float)$r['amount']; }
+}
 $csrf = Security::csrfToken();
 renderAgentHeader('Agent Payment Management', 'payments');
 ?>
 <?php if ($msg): ?><div class="alert-ok"><?= Security::e($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert-err"><?= Security::e($err) ?></div><?php endif; ?>
 
+<div class="grid-4">
+  <div class="card"><div class="stat-label">Total Paid</div><div class="stat-val">$<?= number_format($totalPaid, 4) ?></div></div>
+  <div class="card"><div class="stat-label">Pending Amount</div><div class="stat-val">$<?= number_format($totalPending, 4) ?></div></div>
+</div>
 <div class="card">
   <h3 style="margin-bottom:14px;">User Payment Requests</h3>
   <div class="table-wrap">

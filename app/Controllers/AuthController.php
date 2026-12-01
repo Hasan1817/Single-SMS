@@ -3,31 +3,68 @@ declare(strict_types=1);
 
 class AuthController
 {
-    private static function checkRateLimit(): ?string
+    private const MAX_FAILURES = 5;
+    private const LOCK_MINUTES = 5;
+
+    private static function clientIp(): string
     {
+        return $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    }
+
+    /**
+     * DB-backed login rate limiting (login_attempts table), keyed by
+     * IP + identifier. 5 failures within the lock window -> 5 minute lock.
+     * Session counters are kept as an extra layer. Never logs keys/passwords:
+     * for user logins the identifier stored is the key fingerprint, not the key.
+     */
+    private static function checkRateLimit(string $type, string $identifier): ?string
+    {
+        // Session layer (extra)
         $attempts = $_SESSION['_login_attempts'] ?? 0;
         $lockUntil = $_SESSION['_login_lock_until'] ?? 0;
-
         if ($lockUntil > time()) {
-            $mins = ceil(($lockUntil - time()) / 60);
+            $mins = (int)ceil(($lockUntil - time()) / 60);
             return "Too many failed attempts. Please try again in {$mins} minute(s).";
         }
-        if ($attempts >= 5) {
-            $_SESSION['_login_lock_until'] = time() + 300;
+        if ($attempts >= self::MAX_FAILURES) {
+            $_SESSION['_login_lock_until'] = time() + self::LOCK_MINUTES * 60;
             $_SESSION['_login_attempts'] = 0;
             return "Too many failed attempts. Locked for 5 minutes.";
+        }
+
+        // Database layer
+        try {
+            $pdo = Database::getConnection();
+            $stmt = $pdo->prepare("
+                SELECT COUNT(*) FROM login_attempts
+                WHERE ip_address = ? AND identifier = ? AND identifier_type = ? AND success = 0
+                  AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)
+            ");
+            $stmt->execute([self::clientIp(), $identifier, $type, self::LOCK_MINUTES]);
+            $failures = (int)$stmt->fetchColumn();
+            if ($failures >= self::MAX_FAILURES) {
+                return "Too many failed attempts. Please try again in 5 minute(s).";
+            }
+        } catch (Throwable $e) {
+            // If the attempts table is unavailable, session layer still applies.
         }
         return null;
     }
 
-    private static function recordFailure(): void
+    private static function recordAttempt(string $type, string $identifier, bool $success): void
     {
-        $_SESSION['_login_attempts'] = ($_SESSION['_login_attempts'] ?? 0) + 1;
-    }
-
-    private static function clearFailures(): void
-    {
-        unset($_SESSION['_login_attempts'], $_SESSION['_login_lock_until']);
+        if ($success) {
+            unset($_SESSION['_login_attempts'], $_SESSION['_login_lock_until']);
+        } else {
+            $_SESSION['_login_attempts'] = ($_SESSION['_login_attempts'] ?? 0) + 1;
+        }
+        try {
+            $pdo = Database::getConnection();
+            $pdo->prepare("INSERT INTO login_attempts (ip_address, identifier, identifier_type, success) VALUES (?, ?, ?, ?)")
+                ->execute([self::clientIp(), $identifier, $type, $success ? 1 : 0]);
+        } catch (Throwable $e) {
+            // Silent fail — session counters still recorded above.
+        }
     }
 
     public static function loginUser(): array
@@ -35,35 +72,60 @@ class AuthController
         if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
             return ['ok' => false, 'message' => 'Invalid security token. Refresh and try again.'];
         }
-        if ($err = self::checkRateLimit()) {
-            return ['ok' => false, 'message' => $err];
-        }
 
         $loginKey = trim($_POST['login_key'] ?? '');
         if ($loginKey === '') {
             return ['ok' => false, 'message' => 'Please enter your Login Key.'];
         }
 
+        $fingerprint = Security::loginKeyFingerprint($loginKey);
+        if ($err = self::checkRateLimit('user', $fingerprint)) {
+            return ['ok' => false, 'message' => $err];
+        }
+
         $pdo = Database::getConnection();
-        $stmt = $pdo->query("SELECT id, agent_id, name, email, login_key_hash, status FROM users WHERE status = 'active'");
-        $users = $stmt->fetchAll();
 
-        foreach ($users as $user) {
-            if (password_verify($loginKey, $user['login_key_hash'])) {
-                self::clearFailures();
-                session_regenerate_id(true);
-                $_SESSION['auth_role'] = 'user';
-                $_SESSION['auth_id']   = (int)$user['id'];
-                $_SESSION['agent_id']  = (int)$user['agent_id'];
-                $_SESSION['auth_name'] = $user['name'];
+        // Fast path: indexed lookup by fingerprint, then bcrypt verify.
+        $user = null;
+        $stmt = $pdo->prepare("SELECT id, agent_id, name, email, login_key_hash, status FROM users WHERE login_key_fingerprint = ? AND status = 'active' LIMIT 1");
+        $stmt->execute([$fingerprint]);
+        $candidate = $stmt->fetch();
+        if ($candidate && password_verify($loginKey, $candidate['login_key_hash'])) {
+            $user = $candidate;
+        }
 
-                $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
-                self::logAudit('user', (int)$user['id'], 'user_login');
-                return ['ok' => true, 'redirect' => '/dashboard'];
+        // Legacy fallback: fingerprint not yet backfilled. Scan active users once,
+        // and backfill the fingerprint on success so future logins use the index.
+        if ($user === null && $candidate === false) {
+            $stmt = $pdo->query("SELECT id, agent_id, name, email, login_key_hash, status FROM users WHERE status = 'active' AND login_key_fingerprint IS NULL");
+            foreach ($stmt->fetchAll() as $row) {
+                if (password_verify($loginKey, $row['login_key_hash'])) {
+                    $user = $row;
+                    try {
+                        $pdo->prepare("UPDATE users SET login_key_fingerprint = ? WHERE id = ?")
+                            ->execute([$fingerprint, $row['id']]);
+                    } catch (Throwable $e) {
+                        // Unique conflict or column missing: login still succeeds.
+                    }
+                    break;
+                }
             }
         }
 
-        self::recordFailure();
+        if ($user !== null) {
+            self::recordAttempt('user', $fingerprint, true);
+            session_regenerate_id(true);
+            $_SESSION['auth_role'] = 'user';
+            $_SESSION['auth_id']   = (int)$user['id'];
+            $_SESSION['agent_id']  = (int)$user['agent_id'];
+            $_SESSION['auth_name'] = $user['name'];
+
+            $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
+            self::logAudit('user', (int)$user['id'], 'user_login');
+            return ['ok' => true, 'redirect' => '/dashboard'];
+        }
+
+        self::recordAttempt('user', $fingerprint, false);
         return ['ok' => false, 'message' => 'Invalid or inactive Login Key.'];
     }
 
@@ -72,12 +134,13 @@ class AuthController
         if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
             return ['ok' => false, 'message' => 'Invalid security token.'];
         }
-        if ($err = self::checkRateLimit()) {
-            return ['ok' => false, 'message' => $err];
-        }
 
         $email = strtolower(trim($_POST['email'] ?? ''));
         $password = $_POST['password'] ?? '';
+
+        if ($err = self::checkRateLimit('agent', $email)) {
+            return ['ok' => false, 'message' => $err];
+        }
 
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM agents WHERE email = ? LIMIT 1");
@@ -85,7 +148,7 @@ class AuthController
         $agent = $stmt->fetch();
 
         if ($agent && $agent['status'] === 'active' && password_verify($password, $agent['password_hash'])) {
-            self::clearFailures();
+            self::recordAttempt('agent', $email, true);
             session_regenerate_id(true);
             $_SESSION['auth_role'] = 'agent';
             $_SESSION['auth_id']   = (int)$agent['id'];
@@ -96,7 +159,7 @@ class AuthController
             return ['ok' => true, 'redirect' => '/agent/dashboard'];
         }
 
-        self::recordFailure();
+        self::recordAttempt('agent', $email, false);
         return ['ok' => false, 'message' => 'Invalid email or password.'];
     }
 
@@ -105,12 +168,13 @@ class AuthController
         if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
             return ['ok' => false, 'message' => 'Invalid security token.'];
         }
-        if ($err = self::checkRateLimit()) {
-            return ['ok' => false, 'message' => $err];
-        }
 
         $email = strtolower(trim($_POST['email'] ?? ''));
         $password = $_POST['password'] ?? '';
+
+        if ($err = self::checkRateLimit('admin', $email)) {
+            return ['ok' => false, 'message' => $err];
+        }
 
         $pdo = Database::getConnection();
         $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM admins WHERE email = ? LIMIT 1");
@@ -118,7 +182,7 @@ class AuthController
         $admin = $stmt->fetch();
 
         if ($admin && $admin['status'] === 'active' && password_verify($password, $admin['password_hash'])) {
-            self::clearFailures();
+            self::recordAttempt('admin', $email, true);
             session_regenerate_id(true);
             $_SESSION['auth_role'] = 'admin';
             $_SESSION['auth_id']   = (int)$admin['id'];
@@ -129,7 +193,7 @@ class AuthController
             return ['ok' => true, 'redirect' => '/' . ADMIN_SECRET_PATH . '/dashboard'];
         }
 
-        self::recordFailure();
+        self::recordAttempt('admin', $email, false);
         return ['ok' => false, 'message' => 'Invalid admin credentials.'];
     }
 

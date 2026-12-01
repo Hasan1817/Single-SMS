@@ -40,12 +40,15 @@ $users = $pdo->query("
     LIMIT 200
 ")->fetchAll();
 
+$pendingResets = 0;
+try { $pendingResets = (int)$pdo->query("SELECT COUNT(*) FROM key_reset_requests WHERE status='pending'")->fetchColumn(); } catch (Throwable $e) {}
 $csrf = Security::csrfToken();
 renderAdminHeader('User Management', 'users');
 ?>
 <?php if ($msg): ?><div class="alert-ok"><?= Security::e($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert-err"><?= Security::e($err) ?></div><?php endif; ?>
 
+<?php if ($pendingResets > 0): ?><div class="alert-ok">Pending Login Key reset requests: <?= $pendingResets ?> (handled by each user's Agent from Agent &gt; Users).</div><?php endif; ?>
 <div class="card">
   <h3 style="margin-bottom:14px;">All Platform Users</h3>
   <div class="table-wrap">

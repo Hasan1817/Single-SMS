@@ -1,0 +1,16 @@
+# Secrets / local config
+.env
+
+# Runtime storage (keep the folders, ignore their contents)
+storage/logs/*
+storage/uploads/*
+storage/invoices/*
+!storage/logs/.gitkeep
+!storage/uploads/.gitkeep
+!storage/invoices/.gitkeep
+
+# Logs and local test database dumps
+*.log
+*.sql.bak
+*test*dump*.sql
+local_test_seed.sql

@@ -8,98 +8,24 @@ $titleMap = [
 $csrf = Security::csrfToken();
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e(APP_NAME) ?> — <?= $titleMap[$mode] ?></title>
-<style>
-  :root {
-    --bg-deep: #060d1f;
-    --card-bg: #0c1833;
-    --border: #1b2f57;
-    --cyan: #00e5ff;
-    --blue: #2563eb;
-    --text: #f1f5f9;
-    --muted: #94a3b8;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-  body {
-    background: radial-gradient(circle at top, #0f234d 0%, var(--bg-deep) 65%);
-    color: var(--text);
-    min-height: 100vh;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-  }
-  .auth-card {
-    width: 100%;
-    max-width: 400px;
-    background: var(--card-bg);
-    border: 1px solid var(--border);
-    border-radius: 16px;
-    padding: 28px 22px;
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
-  }
-  .brand { text-align: center; margin-bottom: 24px; }
-  .brand h1 {
-    font-size: 24px;
-    font-weight: 800;
-    letter-spacing: 1px;
-    background: linear-gradient(90deg, var(--cyan), #60a5fa);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
-  .brand p { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .alert {
-    background: rgba(239, 68, 68, 0.14);
-    border: 1px solid rgba(239, 68, 68, 0.4);
-    color: #fca5a5;
-    padding: 10px 12px;
-    border-radius: 10px;
-    font-size: 13px;
-    margin-bottom: 16px;
-  }
-  .form-group { margin-bottom: 16px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
-  input {
-    width: 100%;
-    padding: 12px 14px;
-    border-radius: 10px;
-    border: 1px solid var(--border);
-    background: #071126;
-    color: var(--text);
-    font-size: 14px;
-    outline: none;
-  }
-  input:focus { border-color: var(--cyan); }
-  .btn-primary {
-    width: 100%;
-    padding: 13px;
-    border: none;
-    border-radius: 10px;
-    background: linear-gradient(90deg, var(--cyan), var(--blue));
-    color: #041024;
-    font-weight: 700;
-    font-size: 15px;
-    cursor: pointer;
-    letter-spacing: 0.5px;
-  }
-  .btn-primary:active { transform: scale(0.99); }
-  .switch-link { text-align: center; margin-top: 18px; font-size: 13px; color: var(--muted); }
-  .switch-link a { color: var(--cyan); text-decoration: none; }
-</style>
+<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
+<link rel="stylesheet" href="/assets/css/app.css">
 </head>
-<body>
+<body class="auth-page">
   <div class="auth-card">
     <div class="brand">
-      <h1>SMS MONSTER</h1>
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></span>
+      <h1><span class="brand-name">SMS <span class="accent">MONSTER</span></span></h1>
       <p><?= $titleMap[$mode] ?></p>
     </div>
 
     <?php if (!empty($error)): ?>
-      <div class="alert"><?= Security::e($error) ?></div>
+      <div class="alert-err" role="alert"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span><?= Security::e($error) ?></span></div>
     <?php endif; ?>
 
     <form method="POST" autocomplete="off">
@@ -121,7 +47,7 @@ $csrf = Security::csrfToken();
         </div>
       <?php endif; ?>
 
-      <button type="submit" class="btn-primary">SIGN IN</button>
+      <button type="submit" class="btn-get">SIGN IN</button>
     </form>
 
     <?php if ($mode === 'user'): ?>
@@ -129,7 +55,10 @@ $csrf = Security::csrfToken();
     <?php elseif ($mode === 'agent'): ?>
       <div class="switch-link">User Access? <a href="/login">Login with Key</a></div>
     <?php endif; ?>
+    <p class="auth-note">Authorized access only. All activity is logged.</p>
   </div>
+  <script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
+  <script src="/assets/js/app.js"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>

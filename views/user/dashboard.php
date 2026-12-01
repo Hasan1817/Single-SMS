@@ -8,30 +8,12 @@ $csrf = Security::csrfToken();
 
 renderUserHeader('Dashboard', 'dashboard');
 ?>
-<style>
-  .radio-row { display: flex; gap: 12px; margin: 12px 0 16px; }
-  .radio-opt {
-    flex: 1; display: flex; align-items: center; justify-content: center; gap: 8px;
-    padding: 10px; border-radius: 10px; border: 1px solid var(--border);
-    background: #071126; cursor: pointer; font-size: 13px; font-weight: 600;
-  }
-  .radio-opt input { width: auto; accent-color: var(--cyan); }
-  .num-card {
-    background: var(--card-alt); border: 1px solid var(--border); border-radius: 12px;
-    padding: 14px; margin-bottom: 12px;
-  }
-  .num-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .phone-txt { font-size: 16px; font-weight: 700; color: #fff; cursor: pointer; }
-  .meta-txt { font-size: 12px; color: var(--muted); }
-  .otp-box {
-    margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border);
-    display: flex; justify-content: space-between; align-items: center; gap: 10px;
-  }
-  .otp-val { font-size: 20px; font-weight: 800; color: var(--cyan); letter-spacing: 2px; }
-  .exp-badge { font-size: 11px; padding: 2px 8px; border-radius: 12px; background: rgba(0,229,255,0.12); color: var(--cyan); }
-</style>
 
 <div class="card">
+  <div style="margin-bottom:12px;">
+    <label>Search Country / Operator</label>
+    <input type="search" id="selectSearch" placeholder="Type to filter country and operator lists..." autocomplete="off">
+  </div>
   <div style="margin-bottom:12px;">
     <label>Country</label>
     <select id="countrySelect">
@@ -65,7 +47,7 @@ renderUserHeader('Dashboard', 'dashboard');
 <div class="card">
   <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
     <h3 style="font-size:16px;">My Numbers & Live OTP</h3>
-    <span style="font-size:11px;color:var(--ok);">● Live Auto-Refresh</span>
+    <span class="live-dot">Live Auto-Refresh</span>
   </div>
   <div id="myNumbersList">
     <p style="color:var(--muted);font-size:13px;">Loading your numbers...</p>
@@ -170,7 +152,34 @@ async function loadMyNumbers() {
   } catch (e) {}
 }
 
-loadMyNumbers();
-setInterval(loadMyNumbers, 5000);
+document.getElementById('selectSearch').addEventListener('input', function () {
+  const q = this.value.toLowerCase();
+  [countryEl, operatorEl].forEach(sel => {
+    Array.from(sel.options).forEach(o => { o.hidden = q !== '' && o.value !== '' && !o.textContent.toLowerCase().includes(q); });
+  });
+});
+let knownOtps = {};
+async function loadMyNumbersTracked() {
+  const before = JSON.stringify(knownOtps);
+  await loadMyNumbers();
+  document.querySelectorAll('.num-card').forEach(card => {
+    const phone = card.querySelector('.phone-txt')?.textContent || '';
+    const otp = card.querySelector('.otp-val')?.textContent || '';
+    if (knownOtps[phone] && knownOtps[phone] !== otp && otp !== '------') {
+      card.style.borderColor = '#10b981';
+      const badge = document.createElement('span');
+      badge.className = 'exp-badge'; badge.textContent = 'NEW SMS';
+      card.querySelector('.num-top')?.appendChild(badge);
+    }
+    knownOtps[phone] = otp;
+  });
+}
+loadMyNumbersTracked();
+let pollTimer = setInterval(loadMyNumbersTracked, 5000);
+try {
+  const es = new EventSource('/api/stream');
+  es.addEventListener('sms', () => loadMyNumbersTracked());
+  es.onerror = () => { es.close(); };
+} catch (e) {}
 </script>
 <?php renderUserFooter(); ?>

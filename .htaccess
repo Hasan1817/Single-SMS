@@ -1,0 +1,31 @@
+# SMS MONSTER — clean URLs, hidden file names/extensions (PRD Part 27).
+# Requires Apache mod_rewrite. On nginx, replicate with try_files + deny rules.
+
+Options -Indexes -MultiViews
+DirectoryIndex index.php
+
+RewriteEngine On
+
+# Block direct web access to internal folders and secret files
+RewriteRule ^(config|app|storage|cron|database)/ - [F,L,NC]
+RewriteRule ^\.env - [F,L,NC]
+RewriteRule ^\.git - [F,L,NC]
+
+# The admin secret-path folder is only reachable through index.php routing:
+# block any direct file access under admin/ (except the router itself).
+RewriteRule ^admin/ - [F,L,NC]
+
+# Block direct access to PHP files other than the front controller
+RewriteCond %{REQUEST_URI} !^/index\.php$ [NC]
+RewriteCond %{REQUEST_URI} \.php$ [NC]
+RewriteRule ^ - [F,L]
+
+# Route clean URLs to the front controller (hides ?route= and extensions)
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule ^(.*)$ index.php?route=$1 [QSA,L]
+
+# Extra hardening
+<FilesMatch "(^\.env|composer\.(json|lock)|.*\.sql$|.*\.md$)">
+  Require all denied
+</FilesMatch>

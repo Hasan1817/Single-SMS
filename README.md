@@ -1,1 +1,84 @@
-# Single-SMS
+# SMS MONSTER (Single-SMS)
+
+Multi-provider IPRN / SMS receiving platform. PHP 8.2+ / MySQL 8+ (MariaDB compatible).
+Mobile-first dark navy/cyan UI, Bootstrap 5.3 vendored locally (no CDN).
+
+Roles: Super Admin (secret admin path), Agent (email + password, own users only),
+User (Login Key only). 24-hour number reservation, real-time OTP via SSE with
+polling fallback, one billing per SMS with immutable ledger, provider REST API
+sync (server-side token header), masked Global Terminal, payout -> approval ->
+PDF invoice flow.
+
+## Fresh install
+
+1. Copy the project to your web root. Point the document root at the project root
+   (the included `.htaccess` provides clean URLs and blocks web access to
+   `config/`, `app/`, `storage/`, `cron/`, `database/`, and `.env`).
+2. Create an empty MySQL database (utf8mb4), then import:
+   - `database/schema.sql` (26 tables)
+   - `database/seeders/seed.sql` (payment methods only)
+3. Copy `.env.example` to `.env` and fill in real values:
+   - `APP_ENV=production` on the live server
+   - `APP_ENC_KEY` — random 32-character string (encrypts stored API/login keys)
+   - `ADMIN_SECRET_PATH` — e.g. `admin/<random-string>`; the folder on disk under
+     `admin/` must match the last segment of this value
+   - `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`
+   - `WEBHOOK_SECRET` — shared secret for `POST /webhook/provider`
+     (header `X-Webhook-Secret`); leave the provider to send it server-to-server
+4. Create the first Super Admin manually — see `database/seeders/README.md`.
+   There is no default password.
+5. Log in to the admin panel at `/<ADMIN_SECRET_PATH>` and add providers,
+   countries, operators, and numbers. Provider API keys are stored encrypted.
+
+## Upgrading an existing install
+
+Run every file in `database/migrations/` in order. Migrations are idempotent
+(information_schema-guarded) and safe to run more than once. Fresh and upgraded
+installs converge to the same schema.
+
+## Cron jobs (CLI only)
+
+Add to crontab (adjust paths and schedule to your server):
+
+```cron
+* * * * * php /path/to/project/cron/sms_sync.php
+*/5 * * * * php /path/to/project/cron/number_sync.php
+*/5 * * * * php /path/to/project/cron/cdr_sync.php
+* * * * * php /path/to/project/cron/number_expiry.php
+0 * * * * php /path/to/project/cron/financial_reconciliation.php
+*/10 * * * * php /path/to/project/cron/invoice_generation.php
+```
+
+All cron scripts refuse web access (403) and log to `storage/logs/`.
+
+## Local development / testing
+
+- Use `database/seeders/local_test_seed.sql` **only** against a local throwaway
+  database. It creates test-only accounts documented inside that file.
+- Run locally with `php -S 127.0.0.1:8080 -t .` after creating a local `.env`.
+- Never run the local test seed against production.
+
+## Security notes
+
+- Secrets live only in `.env` (git-ignored). Never commit `.env`, logs, or
+  uploaded files.
+- Provider API calls verify TLS and run server-side; API keys never reach the
+  browser.
+- Login is rate-limited in the database (`login_attempts`); Login Keys are
+  looked up by an indexed SHA-256 fingerprint, never stored in plain text as
+  identifiers.
+- Money columns use `DECIMAL`; timestamps are stored in UTC.
+- `mail()` is used for bank-account email OTP — make sure server mail works
+  before relying on it.
+
+## Project layout
+
+- `index.php` — single entry point, clean-URL routing
+- `app/` — controllers and services (allocation, billing, sync, CDR,
+  reconciliation, PDF invoices)
+- `views/` — user, agent, and auth screens
+- `admin/<segment>/file/` — Super Admin screens (folder matches `ADMIN_SECRET_PATH`)
+- `assets/` — vendored Bootstrap 5.3, `css/app.css`, `js/app.js`
+- `database/` — schema, migrations, seeders
+- `cron/` — CLI-only background jobs
+- `storage/` — logs and uploads (web access blocked)

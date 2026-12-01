@@ -1,15 +1,15 @@
 <?php
 declare(strict_types=1);
 
-session_start();
-
 require_once __DIR__ . '/config/app.php';
+if (session_status() === PHP_SESSION_NONE) { session_start(); }
 require_once __DIR__ . '/config/database.php';
 require_once __DIR__ . '/app/Helpers/Security.php';
 require_once __DIR__ . '/app/Services/ProviderApiService.php';
 require_once __DIR__ . '/app/Services/NumberAllocationService.php';
 require_once __DIR__ . '/app/Services/SmsBillingService.php';
 require_once __DIR__ . '/app/Services/SmsSyncService.php';
+require_once __DIR__ . '/app/Services/InvoicePdfService.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 
 header('X-Frame-Options: SAMEORIGIN');
@@ -18,7 +18,31 @@ header('Referrer-Policy: strict-origin-when-cross-origin');
 
 $route = trim($_GET['route'] ?? '', '/');
 $adminBase = ADMIN_SECRET_PATH;
-$adminFileDir = __DIR__ . '/admin/NR9sdUChYY585W/file/';
+$adminSegment = basename(str_replace('\\', '/', $adminBase));
+$adminFileDir = __DIR__ . '/admin/' . $adminSegment . '/file/';
+
+// ===== PROVIDER WEBHOOK (no session; shared secret from env) =====
+if ($route === 'webhook/provider') {
+    header('Content-Type: application/json');
+    $secret = function_exists('sms_env') ? sms_env('WEBHOOK_SECRET', '') : '';
+    $given = $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? '';
+    if ($secret === '' || !hash_equals((string)$secret, (string)$given)) {
+        http_response_code(403);
+        echo json_encode(['ok' => false]);
+        exit;
+    }
+    $payload = json_decode((string)file_get_contents('php://input'), true) ?: $_POST;
+    $ok = SmsSyncService::ingestMessage(
+        (int)($payload['provider_id'] ?? 0),
+        (string)($payload['number'] ?? $payload['phone_number'] ?? ''),
+        (string)($payload['sender'] ?? $payload['from'] ?? 'SMS'),
+        (string)($payload['message'] ?? $payload['body'] ?? ''),
+        gmdate('Y-m-d H:i:s', strtotime((string)($payload['received_at'] ?? '')) ?: time()),
+        isset($payload['id']) ? (string)$payload['id'] : null
+    );
+    echo json_encode(['ok' => $ok]);
+    exit;
+}
 
 // ===== AUTH ROUTES =====
 if ($route === '' || $route === 'login') {
@@ -90,7 +114,39 @@ if (str_starts_with($route, 'agent/')) {
     if ($sub === 'users')     { require __DIR__ . '/views/agent/users.php'; exit; }
     if ($sub === 'payments')  { require __DIR__ . '/views/agent/payments.php'; exit; }
     if ($sub === 'terminal')  { require __DIR__ . '/views/user/terminal.php'; exit; }
+    if ($sub === 'profile')   { require __DIR__ . '/views/agent/profile.php'; exit; }
+    if ($sub === 'security')  { require __DIR__ . '/views/agent/security.php'; exit; }
     http_response_code(404); exit('404 - Not Found');
+}
+
+// ===== USER SSE STREAM =====
+if ($route === 'api/stream') {
+    AuthController::requireRole('user');
+    header('Content-Type: text/event-stream');
+    header('Cache-Control: no-cache');
+    header('X-Accel-Buffering: no');
+    $pdo = Database::getConnection();
+    $uid = (int)$_SESSION['auth_id'];
+    $lastId = (int)($_GET['last_id'] ?? 0);
+    $deadline = time() + 25;
+    echo ": connected\n\n";
+    if (ob_get_level()) { ob_flush(); }
+    flush();
+    while (time() < $deadline && !connection_aborted()) {
+        $st = $pdo->prepare("SELECT id, extracted_otp, sender_id, received_at, allocation_id FROM sms_messages WHERE user_id = ? AND id > ? ORDER BY id ASC LIMIT 20");
+        $st->execute([$uid, $lastId]);
+        $rows = $st->fetchAll();
+        foreach ($rows as $r) {
+            $lastId = (int)$r['id'];
+            echo 'event: sms' . "\n" . 'data: ' . json_encode($r) . "\n\n";
+        }
+        if ($rows) {
+            if (ob_get_level()) { ob_flush(); }
+            flush();
+        }
+        sleep(3);
+    }
+    exit;
 }
 
 // ===== USER AJAX API ROUTES =====
@@ -170,5 +226,6 @@ switch ($route) {
     case 'bank':         require __DIR__ . '/views/user/bank.php'; break;
     case 'transactions': require __DIR__ . '/views/user/transactions.php'; break;
     case 'invoice':      require __DIR__ . '/views/user/invoice.php'; break;
+    case 'notifications': require __DIR__ . '/views/user/notifications.php'; break;
     default:             http_response_code(404); echo '404 - Page Not Found'; break;
 }
