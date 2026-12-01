@@ -1,0 +1,130 @@
+<?php
+declare(strict_types=1);
+
+class NumberAllocationService
+{
+    /**
+     * ইউজারের জন্য ১টি Available নম্বর ২৪ ঘণ্টার জন্য Allocate করা
+     */
+    public static function allocateNumber(int $userId, int $agentId, int $countryId, int $operatorId, string $format = 'national'): array
+    {
+        $pdo = Database::getConnection();
+        $format = ($format === 'remove_plus') ? 'remove_plus' : 'national';
+
+        // প্রথমে মেয়াদোত্তীর্ণ নম্বরগুলো রিলিজ করে নেওয়া
+        self::releaseExpiredAllocations();
+
+        try {
+            $pdo->beginTransaction();
+
+            // ইউজার অ্যাক্টিভ আছে কিনা যাচাই
+            $uStmt = $pdo->prepare("SELECT status FROM users WHERE id = ? LIMIT 1");
+            $uStmt->execute([$userId]);
+            $uRow = $uStmt->fetch();
+            if (!$uRow || $uRow['status'] !== 'active') {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'Your account is not active.'];
+            }
+
+            // অপারেটর ও দেশ অ্যাক্টিভ আছে কিনা যাচাই
+            $opStmt = $pdo->prepare("
+                SELECT o.id FROM operators o
+                JOIN countries c ON c.id = o.country_id
+                WHERE o.id = ? AND o.country_id = ? AND o.status = 'active' AND c.status = 'active'
+                LIMIT 1
+            ");
+            $opStmt->execute([$operatorId, $countryId]);
+            if (!$opStmt->fetch()) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'Selected country or operator is unavailable.'];
+            }
+
+            // Atomic Row Lock (FOR UPDATE) দিয়ে ১টি Available নম্বর নেওয়া
+            $numStmt = $pdo->prepare("
+                SELECT id, phone_number, local_number
+                FROM numbers
+                WHERE country_id = ? AND operator_id = ? AND status = 'available'
+                ORDER BY updated_at ASC, id ASC
+                LIMIT 1
+                FOR UPDATE
+            ");
+            $numStmt->execute([$countryId, $operatorId]);
+            $number = $numStmt->fetch();
+
+            if (!$number) {
+                $pdo->rollBack();
+                return ['ok' => false, 'message' => 'No Available Number'];
+            }
+
+            // নম্বরের স্ট্যাটাস allocated করা
+            $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = NOW() WHERE id = ?")
+                ->execute([$number['id']]);
+
+            // ২৪ ঘণ্টার রিজার্ভেশন তৈরি
+            $allocStmt = $pdo->prepare("
+                INSERT INTO number_allocations (number_id, user_id, agent_id, number_format, allocated_at, expires_at, status)
+                VALUES (?, ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 24 HOUR), 'active')
+            ");
+            $allocStmt->execute([$number['id'], $userId, $agentId, $format]);
+            $allocId = (int)$pdo->lastInsertId();
+
+            $pdo->commit();
+
+            return [
+                'ok'            => true,
+                'allocation_id' => $allocId,
+                'phone_number'  => $number['phone_number'],
+                'local_number'  => $number['local_number'],
+                'display'       => $format === 'remove_plus' ? $number['local_number'] : $number['phone_number'],
+                'message'       => 'Number Allocated',
+            ];
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return ['ok' => false, 'message' => 'Allocation error. Please try again.'];
+        }
+    }
+
+    /**
+     * ২৪ ঘণ্টা পূর্ণ হলে Allocation Expire করে নম্বর আবার Available Queue-তে পাঠানো
+     * (পুরোনো Allocation History অক্ষত থাকবে)
+     */
+    public static function releaseExpiredAllocations(): int
+    {
+        $pdo = Database::getConnection();
+        try {
+            $pdo->beginTransaction();
+
+            $expired = $pdo->query("
+                SELECT id, number_id FROM number_allocations
+                WHERE status = 'active' AND expires_at <= NOW()
+                FOR UPDATE
+            ")->fetchAll();
+
+            if (empty($expired)) {
+                $pdo->commit();
+                return 0;
+            }
+
+            $allocIds = array_column($expired, 'id');
+            $numIds   = array_column($expired, 'number_id');
+
+            $inAlloc = implode(',', array_fill(0, count($allocIds), '?'));
+            $pdo->prepare("UPDATE number_allocations SET status = 'expired', released_at = NOW() WHERE id IN ({$inAlloc})")
+                ->execute($allocIds);
+
+            $inNum = implode(',', array_fill(0, count($numIds), '?'));
+            $pdo->prepare("UPDATE numbers SET status = 'available', updated_at = NOW() WHERE id IN ({$inNum}) AND status = 'allocated'")
+                ->execute($numIds);
+
+            $pdo->commit();
+            return count($expired);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return 0;
+        }
+    }
+}

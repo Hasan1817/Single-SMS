@@ -1,0 +1,174 @@
+<?php
+declare(strict_types=1);
+
+session_start();
+
+require_once __DIR__ . '/config/app.php';
+require_once __DIR__ . '/config/database.php';
+require_once __DIR__ . '/app/Helpers/Security.php';
+require_once __DIR__ . '/app/Services/ProviderApiService.php';
+require_once __DIR__ . '/app/Services/NumberAllocationService.php';
+require_once __DIR__ . '/app/Services/SmsBillingService.php';
+require_once __DIR__ . '/app/Services/SmsSyncService.php';
+require_once __DIR__ . '/app/Controllers/AuthController.php';
+
+header('X-Frame-Options: SAMEORIGIN');
+header('X-Content-Type-Options: nosniff');
+header('Referrer-Policy: strict-origin-when-cross-origin');
+
+$route = trim($_GET['route'] ?? '', '/');
+$adminBase = ADMIN_SECRET_PATH;
+$adminFileDir = __DIR__ . '/admin/NR9sdUChYY585W/file/';
+
+// ===== AUTH ROUTES =====
+if ($route === '' || $route === 'login') {
+    $error = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $res = AuthController::loginUser();
+        if ($res['ok']) { header('Location: ' . $res['redirect']); exit; }
+        $error = $res['message'];
+    }
+    $mode = 'user';
+    require __DIR__ . '/views/auth/login.php';
+    exit;
+}
+
+if ($route === 'agent/login') {
+    $error = '';
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $res = AuthController::loginAgent();
+        if ($res['ok']) { header('Location: ' . $res['redirect']); exit; }
+        $error = $res['message'];
+    }
+    $mode = 'agent';
+    require __DIR__ . '/views/auth/login.php';
+    exit;
+}
+
+if ($route === $adminBase || $route === $adminBase . '/login') {
+    require $adminFileDir . 'login.php';
+    exit;
+}
+
+if ($route === $adminBase . '/logout') {
+    require $adminFileDir . 'logout.php';
+    exit;
+}
+
+if ($route === 'logout') {
+    AuthController::logout();
+}
+
+// ===== SUPER ADMIN ROUTES =====
+if (str_starts_with($route, $adminBase . '/')) {
+    AuthController::requireRole('admin');
+    $sub = substr($route, strlen($adminBase) + 1);
+    $map = [
+        'dashboard'       => 'dashboard.php',
+        'agents'          => 'agents.php',
+        'users'           => 'users.php',
+        'providers'       => 'providers.php',
+        'operators'       => 'operators.php',
+        'numbers'         => 'numbers.php',
+        'sms-monitor'     => 'sms_monitor.php',
+        'reports'         => 'reports.php',
+        'payments-config' => 'payments_config.php',
+        'settings'        => 'settings.php',
+    ];
+    if (isset($map[$sub])) {
+        require $adminFileDir . $map[$sub];
+        exit;
+    }
+    http_response_code(404); exit('404 - Not Found');
+}
+
+// ===== AGENT ROUTES =====
+if (str_starts_with($route, 'agent/')) {
+    AuthController::requireRole('agent');
+    $sub = substr($route, 6);
+    if ($sub === 'dashboard') { require __DIR__ . '/views/agent/dashboard.php'; exit; }
+    if ($sub === 'users')     { require __DIR__ . '/views/agent/users.php'; exit; }
+    if ($sub === 'payments')  { require __DIR__ . '/views/agent/payments.php'; exit; }
+    if ($sub === 'terminal')  { require __DIR__ . '/views/user/terminal.php'; exit; }
+    http_response_code(404); exit('404 - Not Found');
+}
+
+// ===== USER AJAX API ROUTES =====
+if (str_starts_with($route, 'api/')) {
+    AuthController::requireRole('user');
+    header('Content-Type: application/json');
+    $pdo = Database::getConnection();
+    $uid = (int)$_SESSION['auth_id'];
+    $aid = (int)$_SESSION['agent_id'];
+
+    if ($route === 'api/operators') {
+        $cid = (int)($_GET['country_id'] ?? 0);
+        $st = $pdo->prepare("SELECT id, name FROM operators WHERE country_id = ? AND status = 'active' ORDER BY name ASC");
+        $st->execute([$cid]);
+        echo json_encode(['operators' => $st->fetchAll()]);
+        exit;
+    }
+
+    if ($route === 'api/get-number' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
+            echo json_encode(['ok' => false, 'message' => 'Invalid CSRF token']); exit;
+        }
+        $res = NumberAllocationService::allocateNumber(
+            $uid, $aid, (int)($_POST['country_id'] ?? 0), (int)($_POST['operator_id'] ?? 0), (string)($_POST['format'] ?? 'national')
+        );
+        echo json_encode($res);
+        exit;
+    }
+
+    if ($route === 'api/my-numbers') {
+        NumberAllocationService::releaseExpiredAllocations();
+        $st = $pdo->prepare("
+            SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.status AS alloc_status,
+                   n.provider_id, n.phone_number, n.local_number, c.name AS country_name, o.name AS operator_name,
+                   (SELECT extracted_otp FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS latest_otp,
+                   (SELECT sender_id FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS sender_id,
+                   (SELECT received_at FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS last_time
+            FROM number_allocations a
+            JOIN numbers n ON n.id = a.number_id
+            JOIN countries c ON c.id = n.country_id
+            JOIN operators o ON o.id = n.operator_id
+            WHERE a.user_id = ?
+            ORDER BY a.id DESC
+            LIMIT 25
+        ");
+        $st->execute([$uid]);
+        $rows = $st->fetchAll();
+
+        $out = [];
+        foreach ($rows as $r) {
+            $remSec = strtotime($r['expires_at']) - time();
+            $label = $r['alloc_status'] === 'active' && $remSec > 0
+                ? sprintf('Expires in %dh %dm', floor($remSec / 3600), floor(($remSec % 3600) / 60))
+                : ucfirst($r['alloc_status']);
+            $out[] = [
+                'display_number'    => $r['number_format'] === 'remove_plus' ? $r['local_number'] : $r['phone_number'],
+                'country_name'      => $r['country_name'],
+                'operator_name'     => $r['operator_name'],
+                'latest_otp'        => $r['latest_otp'],
+                'sender_id'         => $r['sender_id'],
+                'last_time'         => $r['last_time'],
+                'reservation_label' => $label,
+            ];
+        }
+        echo json_encode(['numbers' => $out]);
+        exit;
+    }
+    http_response_code(404); echo json_encode(['error' => 'Not found']); exit;
+}
+
+// ===== USER PAGE ROUTES =====
+AuthController::requireRole('user');
+switch ($route) {
+    case 'dashboard':    require __DIR__ . '/views/user/dashboard.php'; break;
+    case 'terminal':     require __DIR__ . '/views/user/terminal.php'; break;
+    case 'profile':      require __DIR__ . '/views/user/profile.php'; break;
+    case 'bank':         require __DIR__ . '/views/user/bank.php'; break;
+    case 'transactions': require __DIR__ . '/views/user/transactions.php'; break;
+    case 'invoice':      require __DIR__ . '/views/user/invoice.php'; break;
+    default:             http_response_code(404); echo '404 - Page Not Found'; break;
+}

@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/layout.php';
+
+$pdo = Database::getConnection();
+$uid = (int)$_SESSION['auth_id'];
+$msg = '';
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'] ?? '')) {
+    $pdo->prepare("UPDATE users SET name = ?, telegram_username = ?, whatsapp_number = ? WHERE id = ?")
+        ->execute([trim($_POST['name']), trim($_POST['telegram_username']), trim($_POST['whatsapp_number']), $uid]);
+    $_SESSION['auth_name'] = trim($_POST['name']);
+    $msg = 'Profile updated successfully.';
+}
+
+$st = $pdo->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
+$st->execute([$uid]);
+$u = $st->fetch();
+$plainKey = Security::decrypt($u['login_key_encrypted']);
+$csrf = Security::csrfToken();
+
+renderUserHeader('My Profile', 'profile');
+?>
+<?php if ($msg): ?><div class="alert-ok"><?= Security::e($msg) ?></div><?php endif; ?>
+
+<div class="card">
+  <h3 style="margin-bottom:14px;">Account Information</h3>
+  <form method="POST">
+    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+    <div style="margin-bottom:12px;"><label>Name</label><input name="name" value="<?= Security::e($u['name']) ?>" required></div>
+    <div style="margin-bottom:12px;"><label>Email (Super Admin Only)</label><input value="<?= Security::e($u['email']) ?>" disabled></div>
+    <div style="margin-bottom:12px;"><label>Telegram Username</label><input name="telegram_username" value="<?= Security::e($u['telegram_username']) ?>"></div>
+    <div style="margin-bottom:16px;"><label>WhatsApp Number</label><input name="whatsapp_number" value="<?= Security::e($u['whatsapp_number']) ?>"></div>
+    <button class="btn-get">Save Profile</button>
+  </form>
+</div>
+
+<div class="card">
+  <h3 style="margin-bottom:10px;">Login Key</h3>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <input type="password" id="myKeyField" value="<?= Security::e($plainKey) ?>" readonly>
+    <button class="btn-sm" type="button" onclick="const f=document.getElementById('myKeyField');f.type=f.type==='password'?'text':'password';">Show</button>
+    <button class="btn-sm" type="button" onclick="copyText('<?= Security::e($plainKey) ?>','Login Key')">Copy</button>
+  </div>
+</div>
+<?php renderUserFooter(); ?>

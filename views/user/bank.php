@@ -1,0 +1,135 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/layout.php';
+
+$pdo = Database::getConnection();
+$uid = (int)$_SESSION['auth_id'];
+$agentId = (int)$_SESSION['agent_id'];
+$msg = ''; $err = '';
+
+$uRow = $pdo->prepare("SELECT email FROM users WHERE id = ?");
+$uRow->execute([$uid]);
+$userEmail = (string)$uRow->fetchColumn();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'] ?? '')) {
+    $action = $_POST['action'] ?? '';
+
+    if ($action === 'send_otp') {
+        $otp = (string)random_int(100000, 999999);
+        $pdo->prepare("INSERT INTO email_otps (user_id, email, otp_hash, purpose, expires_at) VALUES (?, ?, ?, 'bank_update', DATE_ADD(NOW(), INTERVAL 10 MINUTE))")
+            ->execute([$uid, $userEmail, password_hash($otp, PASSWORD_BCRYPT)]);
+        @mail($userEmail, 'SMS MONSTER Bank Verification OTP', "Your verification OTP is: {$otp} (Valid 10 minutes)");
+        $msg = "Verification OTP sent to {$userEmail}.";
+    }
+
+    if ($action === 'save_bank') {
+        $methodId = (int)($_POST['payment_method_id'] ?? 0);
+        $details  = trim($_POST['account_details'] ?? '');
+        $otpCode  = trim($_POST['email_otp'] ?? '');
+
+        $oStmt = $pdo->prepare("SELECT id, otp_hash FROM email_otps WHERE user_id=? AND purpose='bank_update' AND used_at IS NULL AND expires_at > NOW() ORDER BY id DESC LIMIT 1");
+        $oStmt->execute([$uid]);
+        $otpRow = $oStmt->fetch();
+
+        if (!$otpRow || !password_verify($otpCode, $otpRow['otp_hash'])) {
+            $err = 'Invalid or expired Email OTP.';
+        } elseif ($methodId <= 0 || $details === '') {
+            $err = 'Select Payment Method and enter account details.';
+        } else {
+            $pdo->prepare("UPDATE email_otps SET used_at = NOW() WHERE id = ?")->execute([$otpRow['id']]);
+            $pdo->prepare("INSERT INTO user_payment_accounts (user_id, payment_method_id, account_details, is_verified) VALUES (?, ?, ?, 1)")
+                ->execute([$uid, $methodId, $details]);
+            $msg = 'Payment account verified and saved.';
+        }
+    }
+
+    if ($action === 'request_payout') {
+        $accId = (int)($_POST['payment_account_id'] ?? 0);
+        $amount = round((float)($_POST['amount'] ?? 0), 6);
+
+        try {
+            $pdo->beginTransaction();
+            $b = $pdo->prepare("SELECT available_balance FROM user_balances WHERE user_id = ? FOR UPDATE");
+            $b->execute([$uid]);
+            $avail = (float)$b->fetchColumn();
+
+            if ($amount <= 0 || $amount > $avail) {
+                $pdo->rollBack();
+                $err = 'Insufficient available balance.';
+            } else {
+                $smsCount = (int)$pdo->query("SELECT COUNT(*) FROM billing_events WHERE user_id = {$uid} AND MONTH(billed_at)=MONTH(CURDATE()) AND YEAR(billed_at)=YEAR(CURDATE())")->fetchColumn();
+                $period = gmdate('F Y');
+                $pdo->prepare("UPDATE user_balances SET available_balance = available_balance - ?, pending_withdrawal = pending_withdrawal + ? WHERE user_id = ?")
+                    ->execute([$amount, $amount, $uid]);
+                $pdo->prepare("INSERT INTO payment_requests (user_id, agent_id, payment_account_id, billing_period, total_sms, amount, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')")
+                    ->execute([$uid, $agentId, $accId, $period, $smsCount, $amount]);
+                $pdo->commit();
+                $msg = 'Payment request submitted to your Agent.';
+            }
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            $err = 'Could not submit payment request.';
+        }
+    }
+}
+
+$bal = $pdo->query("SELECT * FROM user_balances WHERE user_id = {$uid}")->fetch() ?: ['available_balance'=>0,'pending_withdrawal'=>0,'total_paid'=>0];
+$monthStats = $pdo->query("SELECT COUNT(*) AS cnt, COALESCE(SUM(user_rate),0) AS earn FROM billing_events WHERE user_id = {$uid} AND MONTH(billed_at)=MONTH(CURDATE()) AND YEAR(billed_at)=YEAR(CURDATE())")->fetch();
+$methods = $pdo->query("SELECT * FROM payment_methods WHERE status='active'")->fetchAll();
+$accounts = $pdo->query("SELECT upa.*, pm.name AS method_name FROM user_payment_accounts upa JOIN payment_methods pm ON pm.id=upa.payment_method_id WHERE upa.user_id={$uid} ORDER BY upa.id DESC")->fetchAll();
+$csrf = Security::csrfToken();
+
+renderUserHeader('Bank & Earnings', 'bank');
+?>
+<?php if ($msg): ?><div class="alert-ok"><?= Security::e($msg) ?></div><?php endif; ?>
+<?php if ($err): ?><div class="alert-err"><?= Security::e($err) ?></div><?php endif; ?>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px;">
+  <div class="card" style="margin:0;"><small style="color:var(--muted)">Month OTP</small><div style="font-size:20px;font-weight:800;color:var(--cyan)"><?= (int)$monthStats['cnt'] ?></div></div>
+  <div class="card" style="margin:0;"><small style="color:var(--muted)">Month Earnings</small><div style="font-size:20px;font-weight:800;color:var(--cyan)">$<?= number_format((float)$monthStats['earn'], 4) ?></div></div>
+  <div class="card" style="margin:0;"><small style="color:var(--muted)">Available</small><div style="font-size:20px;font-weight:800;color:#34d399">$<?= number_format((float)$bal['available_balance'], 4) ?></div></div>
+  <div class="card" style="margin:0;"><small style="color:var(--muted)">Pending</small><div style="font-size:20px;font-weight:800;color:#fbbf24">$<?= number_format((float)$bal['pending_withdrawal'], 4) ?></div></div>
+</div>
+
+<div class="card">
+  <h3 style="margin-bottom:12px;">Add Payment Account (Email OTP Required)</h3>
+  <form method="POST" style="margin-bottom:12px;">
+    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+    <input type="hidden" name="action" value="send_otp">
+    <button class="btn-sm" type="submit">1. Send Verification OTP to <?= Security::e($userEmail) ?></button>
+  </form>
+  <form method="POST">
+    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+    <input type="hidden" name="action" value="save_bank">
+    <div style="margin-bottom:10px;">
+      <label>Payment Method</label>
+      <select name="payment_method_id" required>
+        <?php foreach ($methods as $m): ?><option value="<?= $m['id'] ?>"><?= Security::e($m['name']) ?></option><?php endforeach; ?>
+      </select>
+    </div>
+    <div style="margin-bottom:10px;"><label>Account Number / Wallet Address</label><input name="account_details" required></div>
+    <div style="margin-bottom:12px;"><label>Email OTP Code</label><input name="email_otp" placeholder="6-digit OTP" required></div>
+    <button class="btn-get">Verify & Save Account</button>
+  </form>
+</div>
+
+<?php if (!empty($accounts)): ?>
+<div class="card">
+  <h3 style="margin-bottom:12px;">Request Payment</h3>
+  <form method="POST">
+    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+    <input type="hidden" name="action" value="request_payout">
+    <div style="margin-bottom:10px;">
+      <label>Select Account</label>
+      <select name="payment_account_id" required>
+        <?php foreach ($accounts as $a): ?>
+          <option value="<?= $a['id'] ?>"><?= Security::e($a['method_name']) ?> — <?= Security::e($a['account_details']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </div>
+    <div style="margin-bottom:12px;"><label>Amount ($)</label><input type="number" step="0.0001" name="amount" max="<?= (float)$bal['available_balance'] ?>" required></div>
+    <button class="btn-get">Submit Payment Request</button>
+  </form>
+</div>
+<?php endif; ?>
+<?php renderUserFooter(); ?>

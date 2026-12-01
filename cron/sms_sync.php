@@ -1,0 +1,22 @@
+<?php
+declare(strict_types=1);
+require_once __DIR__ . '/../config/app.php';
+require_once __DIR__ . '/../config/database.php';
+require_once __DIR__ . '/../app/Helpers/Security.php';
+require_once __DIR__ . '/../app/Services/ProviderApiService.php';
+require_once __DIR__ . '/../app/Services/SmsBillingService.php';
+require_once __DIR__ . '/../app/Services/SmsSyncService.php';
+
+$pdo = Database::getConnection();
+$activeNums = $pdo->query("
+    SELECT DISTINCT n.provider_id, n.phone_number
+    FROM number_allocations a
+    JOIN numbers n ON n.id = a.number_id
+    WHERE a.status = 'active' AND a.expires_at > NOW()
+")->fetchAll();
+
+$totalNew = 0;
+foreach ($activeNums as $row) {
+    $totalNew += SmsSyncService::syncForNumber((int)$row['provider_id'], $row['phone_number']);
+}
+echo "[" . gmdate('Y-m-d H:i:s') . "] Synced new SMS: {$totalNew}\n";
