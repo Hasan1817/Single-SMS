@@ -64,10 +64,32 @@
     document.body.removeChild(ta);
   }
 
+  /* Background theme: 'light' = white (default), 'dark' = navy.
+     Clicking the dashboard theme button flips it instantly, stores a
+     1-year cookie, and saves the choice to the logged-in account. */
+  function toggleTheme() {
+    var html = document.documentElement;
+    var next = html.getAttribute('data-bs-theme') === 'dark' ? 'light' : 'dark';
+    html.setAttribute('data-bs-theme', next);
+    document.querySelectorAll('.theme-label').forEach(function (el) {
+      el.textContent = next === 'dark' ? 'Dark' : 'White';
+    });
+    var base = window.APP_BASE_PATH || '';
+    document.cookie = 'sms_theme=' + next + '; path=' + (base === '' ? '/' : base + '/') + '; max-age=31536000; SameSite=Lax';
+    var meta = document.querySelector('meta[name="csrf-token"]');
+    if (meta) {
+      var fd = new FormData();
+      fd.append('_csrf', meta.getAttribute('content'));
+      fd.append('theme', next);
+      fetch(base + '/api/theme', { method: 'POST', body: fd }).catch(function () { /* cookie still applies */ });
+    }
+  }
+
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') { closeDrawer(); closeSidebar(); }
   });
 
+  window.toggleTheme = toggleTheme;
   window.toggleDrawer = toggleDrawer;
   window.closeDrawer = closeDrawer;
   window.toggleSidebar = toggleSidebar;

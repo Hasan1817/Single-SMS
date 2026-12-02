@@ -1,5 +1,9 @@
 /* SMS MONSTER — shared design system (Bootstrap 5.3 base + project palette).
-   Palette per PRD: deep navy, dark navy cards, cyan + electric blue accents. */
+   Two background themes, switchable per account from every dashboard:
+   - light (WHITE background, the default)
+   - dark  (the original deep navy palette per PRD, kept as an option)
+   The :root block below is the dark palette; [data-bs-theme="light"]
+   overrides it with the white palette. */
 
 :root {
   --bg: #060d1f;
@@ -32,6 +36,58 @@
   --bs-card-bg: #0c1833;
   --bs-card-border-color: #1b2f57;
 }
+
+/* ---------- Light theme (white background, default) ---------- */
+[data-bs-theme="light"] {
+  --bg: #ffffff;
+  --card: #ffffff;
+  --card-alt: #f4f7fc;
+  --sidebar: #ffffff;
+  --input-bg: #ffffff;
+  --border: #d7e0ef;
+  --border-strong: #b9c8e2;
+  --cyan: #0284c7;
+  --cyan-dim: #0ea5e9;
+  --blue: #2563eb;
+  --text: #0f1f3d;
+  --muted: #5b6b85;
+  --shadow-card: 0 1px 2px rgba(15, 31, 61, 0.06), 0 8px 24px rgba(15, 31, 61, 0.08);
+
+  --bs-body-bg: #ffffff;
+  --bs-body-color: #0f1f3d;
+  --bs-border-color: #d7e0ef;
+  --bs-link-color: #0284c7;
+  --bs-link-hover-color: #0369a1;
+  --bs-card-bg: #ffffff;
+  --bs-card-border-color: #d7e0ef;
+}
+[data-bs-theme="light"] a:hover { color: #0369a1; }
+[data-bs-theme="light"] .btn-primary,
+[data-bs-theme="light"] .btn-get { color: #ffffff; }
+[data-bs-theme="light"] .btn-danger { color: #b91c1c; }
+[data-bs-theme="light"] .btn-danger:hover { color: #991b1b; }
+[data-bs-theme="light"] thead th { background: #eef3fb; }
+[data-bs-theme="light"] .topbar,
+[data-bs-theme="light"] .header { background: rgba(255, 255, 255, 0.96); }
+[data-bs-theme="light"] .b-ok, [data-bs-theme="light"] .badge-ok { color: #047857; }
+[data-bs-theme="light"] .b-warn, [data-bs-theme="light"] .badge-warn { color: #b45309; }
+[data-bs-theme="light"] .b-err, [data-bs-theme="light"] .badge-err { color: #b91c1c; }
+[data-bs-theme="light"] .alert-ok { color: #065f46; }
+[data-bs-theme="light"] .alert-err { color: #991b1b; }
+[data-bs-theme="light"] .alert-info { color: #075985; }
+[data-bs-theme="light"] .live-dot { color: #047857; }
+[data-bs-theme="light"] .sidebar .nav a.nav-logout,
+[data-bs-theme="light"] .drawer a.nav-logout { color: #dc2626; }
+[data-bs-theme="light"] .sidebar .nav a.nav-logout:hover,
+[data-bs-theme="light"] .drawer a.nav-logout:hover { color: #b91c1c; }
+[data-bs-theme="light"] input::placeholder,
+[data-bs-theme="light"] textarea::placeholder { color: #94a3b8; }
+
+/* ---------- Theme toggle button ---------- */
+.theme-toggle { cursor: pointer; font-family: var(--font); }
+.theme-toggle svg { width: 17px; height: 17px; }
+html[data-bs-theme="light"] .theme-icon-sun { display: none; }
+html[data-bs-theme="dark"] .theme-icon-moon { display: none; }
 
 html { -webkit-text-size-adjust: 100%; }
 body {
@@ -316,7 +372,7 @@ body.auth-page {
   padding: 14px; margin-bottom: 12px; transition: border-color 0.2s ease;
 }
 .num-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
-.phone-txt { font-size: 16.5px; font-weight: 700; color: #fff; cursor: pointer; letter-spacing: 0.01em; word-break: break-all; }
+.phone-txt { font-size: 16.5px; font-weight: 700; color: var(--text); cursor: pointer; letter-spacing: 0.01em; word-break: break-all; }
 .phone-txt:hover { color: var(--cyan); }
 .meta-txt { font-size: 12.5px; color: var(--muted); }
 .otp-box {

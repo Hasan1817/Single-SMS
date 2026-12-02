@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS admins (
   email VARCHAR(191) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   status ENUM('active','blocked') NOT NULL DEFAULT 'active',
+  theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
   last_login_at DATETIME NULL DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -40,6 +41,7 @@ CREATE TABLE IF NOT EXISTS agents (
   telegram_username VARCHAR(191) NULL DEFAULT NULL,
   whatsapp_number VARCHAR(32) NULL DEFAULT NULL,
   status ENUM('active','blocked') NOT NULL DEFAULT 'active',
+  theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
   last_login_at DATETIME NULL DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -59,6 +61,7 @@ CREATE TABLE IF NOT EXISTS users (
   login_key_fingerprint CHAR(64) NULL DEFAULT NULL,
   otp_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
   status ENUM('active','blocked') NOT NULL DEFAULT 'active',
+  theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
   last_login_at DATETIME NULL DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -502,6 +505,11 @@ SET @sql = IF(@has_numbers > 0,
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
+
+-- Per-account background theme preference (white 'light' default, 'dark' optional)
+CALL sm_add_column('admins', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
+CALL sm_add_column('agents', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
+CALL sm_add_column('users', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
 
 DROP PROCEDURE IF EXISTS sm_add_column;
 DROP PROCEDURE IF EXISTS sm_add_index;

@@ -119,6 +119,7 @@ class AuthController
             $_SESSION['auth_id']   = (int)$user['id'];
             $_SESSION['agent_id']  = (int)$user['agent_id'];
             $_SESSION['auth_name'] = $user['name'];
+            self::loadTheme($pdo, 'users', (int)$user['id']);
 
             $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
             self::logAudit('user', (int)$user['id'], 'user_login');
@@ -153,6 +154,7 @@ class AuthController
             $_SESSION['auth_role'] = 'agent';
             $_SESSION['auth_id']   = (int)$agent['id'];
             $_SESSION['auth_name'] = $agent['name'];
+            self::loadTheme($pdo, 'agents', (int)$agent['id']);
 
             $pdo->prepare("UPDATE agents SET last_login_at = NOW() WHERE id = ?")->execute([$agent['id']]);
             self::logAudit('agent', (int)$agent['id'], 'agent_login');
@@ -187,6 +189,7 @@ class AuthController
             $_SESSION['auth_role'] = 'admin';
             $_SESSION['auth_id']   = (int)$admin['id'];
             $_SESSION['auth_name'] = $admin['name'];
+            self::loadTheme($pdo, 'admins', (int)$admin['id']);
 
             $pdo->prepare("UPDATE admins SET last_login_at = NOW() WHERE id = ?")->execute([$admin['id']]);
             self::logAudit('admin', (int)$admin['id'], 'admin_login');
@@ -195,6 +198,24 @@ class AuthController
 
         self::recordAttempt('admin', $email, false);
         return ['ok' => false, 'message' => 'Invalid admin credentials.'];
+    }
+
+    // Load the account's saved background theme into the session.
+    // Defensive: on an older database without the theme_preference column
+    // the query fails and the cookie / white default applies instead.
+    private static function loadTheme(PDO $pdo, string $table, int $id): void
+    {
+        if (!in_array($table, ['users', 'agents', 'admins'], true)) {
+            return;
+        }
+        try {
+            $stmt = $pdo->prepare("SELECT theme_preference FROM {$table} WHERE id = ? LIMIT 1");
+            $stmt->execute([$id]);
+            $theme = $stmt->fetchColumn();
+            $_SESSION['theme'] = ($theme === 'dark') ? 'dark' : 'light';
+        } catch (Throwable $e) {
+            $_SESSION['theme'] = (($_COOKIE['sms_theme'] ?? '') === 'dark') ? 'dark' : 'light';
+        }
     }
 
     public static function logout(): void

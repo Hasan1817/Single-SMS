@@ -64,6 +64,16 @@ information_schema checks), keeps all existing data, and never duplicates the
 payment methods. Fresh and upgraded installs end with the same schema.
 Back up your database before upgrading, as with any database change.
 
+## Background theme (white default, dark optional)
+
+Every dashboard (User, Agent, Super Admin) starts with a **white background**
+by default. Each user can click the **White/Dark** button in the dashboard
+header to switch to the original dark navy background (or back). The choice
+is saved to that user's own account (`theme_preference` column) and in a
+cookie, so it stays on the next login and on other devices. Existing installs
+only need to re-import `database/database.sql` once to add the column —
+no data is lost.
+
 ## Cron jobs (CLI only)
 
 Add to crontab (adjust paths and schedule to your server):

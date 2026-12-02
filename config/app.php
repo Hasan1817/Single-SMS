@@ -31,6 +31,16 @@ function app_url(string $path): string
     return APP_BASE_PATH . '/' . ltrim($path, '/');
 }
 
+// Current background theme: 'light' (white, the default) or 'dark' (the
+// original navy palette). Resolution order: the logged-in account's saved
+// preference (loaded into the session at login), then the sms_theme cookie
+// set by the dashboard theme button, then the white default.
+function app_theme(): string
+{
+    $theme = $_SESSION['theme'] ?? ($_COOKIE['sms_theme'] ?? 'light');
+    return ($theme === 'dark') ? 'dark' : 'light';
+}
+
 ini_set('session.cookie_httponly', '1');
 ini_set('session.use_only_cookies', '1');
 ini_set('session.cookie_samesite', 'Strict');

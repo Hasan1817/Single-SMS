@@ -14,6 +14,8 @@ function renderAgentHeader(string $pageTitle, string $active): void
         'shield' => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>',
         'out'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
         'chat'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+        'sun'    => '<svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+        'moon'   => '<svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
     ];
     $nav = [
         ['dashboard', '/agent/dashboard', 'Dashboard',             'grid'],
@@ -25,13 +27,15 @@ function renderAgentHeader(string $pageTitle, string $active): void
     ];
 ?>
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en" data-bs-theme="<?= Security::e(app_theme()) ?>">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="csrf-token" content="<?= Security::e(Security::csrfToken()) ?>">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
 <link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
 <link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
+<script>window.APP_BASE_PATH = <?= json_encode(APP_BASE_PATH) ?>;</script>
 </head>
 <body class="panel-app">
   <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
@@ -50,7 +54,10 @@ function renderAgentHeader(string $pageTitle, string $active): void
         <button class="menu-btn" onclick="toggleSidebar('agSidebar')" aria-label="Open menu"><?= $ic['menu'] ?></button>
         <span class="page-title"><?= Security::e($pageTitle) ?></span>
       </div>
-      <div class="user-chip"><span class="avatar" aria-hidden="true"><?= $ic['user'] ?></span><span class="user-name">Agent: <?= $name ?></span></div>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button type="button" class="icon-btn theme-toggle" onclick="toggleTheme()" aria-label="Change background color" title="Change background color"><?= $ic['sun'] ?><?= $ic['moon'] ?><span class="theme-label"><?= app_theme() === 'dark' ? 'Dark' : 'White' ?></span></button>
+        <div class="user-chip"><span class="avatar" aria-hidden="true"><?= $ic['user'] ?></span><span class="user-name">Agent: <?= $name ?></span></div>
+      </div>
     </header>
     <main class="content">
 <?php

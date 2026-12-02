@@ -133,6 +133,36 @@ if (str_starts_with($route, 'agent/')) {
     http_response_code(404); exit('404 - Not Found');
 }
 
+// ===== THEME PREFERENCE (any logged-in role: user / agent / admin) =====
+// Saves the dashboard background choice ('light' = white default, 'dark' =
+// original navy) to the account so it follows the user across devices.
+if ($route === 'api/theme' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') {
+    header('Content-Type: application/json');
+    $role = $_SESSION['auth_role'] ?? '';
+    $uid  = (int)($_SESSION['auth_id'] ?? 0);
+    if (!in_array($role, ['user', 'agent', 'admin'], true) || $uid <= 0) {
+        http_response_code(401);
+        echo json_encode(['ok' => false, 'message' => 'Not logged in']);
+        exit;
+    }
+    if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
+        echo json_encode(['ok' => false, 'message' => 'Invalid security token']);
+        exit;
+    }
+    $theme = (($_POST['theme'] ?? '') === 'dark') ? 'dark' : 'light';
+    $_SESSION['theme'] = $theme;
+    try {
+        $table = ['user' => 'users', 'agent' => 'agents', 'admin' => 'admins'][$role];
+        Database::getConnection()
+            ->prepare("UPDATE {$table} SET theme_preference = ? WHERE id = ?")
+            ->execute([$theme, $uid]);
+    } catch (Throwable $e) {
+        // Older database without the column: session + cookie still apply.
+    }
+    echo json_encode(['ok' => true, 'theme' => $theme]);
+    exit;
+}
+
 // ===== USER SSE STREAM =====
 if ($route === 'api/stream') {
     AuthController::requireRole('user');
