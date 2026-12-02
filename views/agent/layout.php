@@ -24,7 +24,6 @@ function renderAgentHeader(string $pageTitle, string $active): void
         ['payments',  '/agent/payments',  'Payment Management',    'wallet'],
         ['cli-ranges', '/agent/cli-ranges', 'CLI Range Rates',      'list'],
         ['withdrawals', '/agent/withdrawals', 'My Withdrawals',    'wallet'],
-        ['terminal',  '/agent/terminal',  'Global Terminal',       'term'],
         ['profile',   '/agent/profile',   'Profile',               'user'],
         ['security',  '/agent/security',  'Security',              'shield'],
     ];

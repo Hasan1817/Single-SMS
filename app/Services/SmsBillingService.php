@@ -10,11 +10,23 @@ class SmsBillingService
         try {
             $pdo->beginTransaction();
 
+            // CLI Range columns exist only after database.sql is re-imported.
+            $hasRangeCols = false;
+            try {
+                $hasRangeCols = (bool)$pdo->query(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_events' AND COLUMN_NAME = 'cli_range_id'"
+                )->fetchColumn();
+            } catch (Throwable $e) {
+                $hasRangeCols = false;
+            }
+            $numberRangeSelect = $hasRangeCols ? ", n.cli_range_id AS number_range_id" : ", NULL AS number_range_id";
+
             // SMS এবং সংশ্লিষ্ট রেট লোড করা
             $stmt = $pdo->prepare("
                 SELECT s.id, s.provider_id, s.operator_id, s.number_id, s.user_id, s.agent_id, s.is_billed,
                        o.provider_rate, o.agent_rate, u.otp_rate AS user_rate,
-                       n.phone_number, n.country_id AS number_country_id
+                       n.phone_number, n.country_id AS number_country_id{$numberRangeSelect}
                 FROM sms_messages s
                 JOIN operators o ON o.id = s.operator_id
                 JOIN users u ON u.id = s.user_id
@@ -38,32 +50,38 @@ class SmsBillingService
             $currencySymbol = null;
 
             // CLI Range pricing: when the number falls inside an active CLI
-            // Range (longest prefix match), the Agent is paid the range's
-            // agent_rate and the User is paid the rate that Agent set for
-            // this range (agent_range_rates). Without a matching range (or
-            // on an older database without the tables) the operator/user
-            // rates above apply unchanged.
-            $hasRangeCols = false;
-            try {
-                $hasRangeCols = (bool)$pdo->query(
-                    "SELECT COUNT(*) FROM information_schema.COLUMNS
-                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_events' AND COLUMN_NAME = 'cli_range_id'"
-                )->fetchColumn();
-            } catch (Throwable $e) {
-                $hasRangeCols = false;
-            }
+            // Range, the Agent is paid the range's agent_rate and the User
+            // is paid the rate that Agent set for this range
+            // (agent_range_rates). The range the Admin assigned to the
+            // number (numbers.cli_range_id) wins; otherwise the longest
+            // prefix match applies. Without a matching range (or on an
+            // older database without the tables) the operator/user rates
+            // above apply unchanged.
             if ($hasRangeCols) {
                 try {
-                    $digits = preg_replace('/\D+/', '', (string)$row['phone_number']);
-                    $rStmt = $pdo->prepare("
-                        SELECT id, agent_rate, currency_symbol
-                        FROM cli_ranges
-                        WHERE status = 'active' AND ? LIKE CONCAT(prefix, '%')
-                        ORDER BY (country_id = ?) DESC, LENGTH(prefix) DESC
-                        LIMIT 1
-                    ");
-                    $rStmt->execute([$digits, (int)$row['number_country_id']]);
-                    $range = $rStmt->fetch();
+                    $range = null;
+                    if (!empty($row['number_range_id'])) {
+                        $rStmt = $pdo->prepare("
+                            SELECT id, agent_rate, currency_symbol
+                            FROM cli_ranges
+                            WHERE id = ? AND status = 'active'
+                            LIMIT 1
+                        ");
+                        $rStmt->execute([(int)$row['number_range_id']]);
+                        $range = $rStmt->fetch() ?: null;
+                    }
+                    if (!$range) {
+                        $digits = preg_replace('/\D+/', '', (string)$row['phone_number']);
+                        $rStmt = $pdo->prepare("
+                            SELECT id, agent_rate, currency_symbol
+                            FROM cli_ranges
+                            WHERE status = 'active' AND ? LIKE CONCAT(prefix, '%')
+                            ORDER BY (country_id = ?) DESC, LENGTH(prefix) DESC
+                            LIMIT 1
+                        ");
+                        $rStmt->execute([$digits, (int)$row['number_country_id']]);
+                        $range = $rStmt->fetch() ?: null;
+                    }
                     if ($range) {
                         $cliRangeId     = (int)$range['id'];
                         $currencySymbol = (string)$range['currency_symbol'];

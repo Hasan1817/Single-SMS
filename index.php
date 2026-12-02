@@ -130,7 +130,6 @@ if (str_starts_with($route, 'agent/')) {
     if ($sub === 'payments')  { require __DIR__ . '/views/agent/payments.php'; exit; }
     if ($sub === 'cli-ranges') { require __DIR__ . '/views/agent/cli_ranges.php'; exit; }
     if ($sub === 'withdrawals') { require __DIR__ . '/views/agent/withdrawals.php'; exit; }
-    if ($sub === 'terminal')  { require __DIR__ . '/views/user/terminal.php'; exit; }
     if ($sub === 'profile')   { require __DIR__ . '/views/agent/profile.php'; exit; }
     if ($sub === 'security')  { require __DIR__ . '/views/agent/security.php'; exit; }
     http_response_code(404); exit('404 - Not Found');
@@ -212,35 +211,84 @@ if (str_starts_with($route, 'api/')) {
         exit;
     }
 
+    if ($route === 'api/ranges') {
+        $cid = (int)($_GET['country_id'] ?? 0);
+        try {
+            $st = $pdo->prepare("
+                SELECT r.id, r.name, r.prefix,
+                  (SELECT COUNT(*) FROM numbers n
+                   WHERE n.country_id = r.country_id AND n.status = 'available'
+                     AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE CONCAT(r.prefix, '%')))) AS available_count
+                FROM cli_ranges r
+                WHERE r.country_id = ? AND r.status = 'active'
+                ORDER BY r.name ASC
+            ");
+            $st->execute([$cid]);
+            echo json_encode(['ranges' => $st->fetchAll()]);
+        } catch (Throwable $e) {
+            echo json_encode(['ranges' => []]);
+        }
+        exit;
+    }
+
     if ($route === 'api/get-number' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
             echo json_encode(['ok' => false, 'message' => 'Invalid CSRF token']); exit;
         }
-        $res = NumberAllocationService::allocateNumber(
-            $uid, $aid, (int)($_POST['country_id'] ?? 0), (int)($_POST['operator_id'] ?? 0), (string)($_POST['format'] ?? 'national')
-        );
+        $rangeId = (int)($_POST['range_id'] ?? 0);
+        if ($rangeId > 0) {
+            $res = NumberAllocationService::allocateNumberByRange(
+                $uid, $aid, $rangeId, (string)($_POST['format'] ?? 'national')
+            );
+        } else {
+            $res = NumberAllocationService::allocateNumber(
+                $uid, $aid, (int)($_POST['country_id'] ?? 0), (int)($_POST['operator_id'] ?? 0), (string)($_POST['format'] ?? 'national')
+            );
+        }
         echo json_encode($res);
         exit;
     }
 
     if ($route === 'api/my-numbers') {
         NumberAllocationService::releaseExpiredAllocations();
-        $st = $pdo->prepare("
-            SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.status AS alloc_status,
-                   n.provider_id, n.phone_number, n.local_number, c.name AS country_name, o.name AS operator_name,
-                   (SELECT extracted_otp FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS latest_otp,
-                   (SELECT sender_id FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS sender_id,
-                   (SELECT received_at FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS last_time
-            FROM number_allocations a
-            JOIN numbers n ON n.id = a.number_id
-            JOIN countries c ON c.id = n.country_id
-            JOIN operators o ON o.id = n.operator_id
-            WHERE a.user_id = ?
-            ORDER BY a.id DESC
-            LIMIT 25
-        ");
-        $st->execute([$uid]);
-        $rows = $st->fetchAll();
+        try {
+            $st = $pdo->prepare("
+                SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.status AS alloc_status,
+                       n.provider_id, n.phone_number, n.local_number, c.name AS country_name, o.name AS operator_name,
+                       r.name AS range_name,
+                       (SELECT extracted_otp FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS latest_otp,
+                       (SELECT sender_id FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS sender_id,
+                       (SELECT received_at FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS last_time
+                FROM number_allocations a
+                JOIN numbers n ON n.id = a.number_id
+                JOIN countries c ON c.id = n.country_id
+                JOIN operators o ON o.id = n.operator_id
+                LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
+                WHERE a.user_id = ?
+                ORDER BY a.id DESC
+                LIMIT 25
+            ");
+            $st->execute([$uid]);
+            $rows = $st->fetchAll();
+        } catch (Throwable $e) {
+            $st = $pdo->prepare("
+                SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.status AS alloc_status,
+                       n.provider_id, n.phone_number, n.local_number, c.name AS country_name, o.name AS operator_name,
+                       NULL AS range_name,
+                       (SELECT extracted_otp FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS latest_otp,
+                       (SELECT sender_id FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS sender_id,
+                       (SELECT received_at FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS last_time
+                FROM number_allocations a
+                JOIN numbers n ON n.id = a.number_id
+                JOIN countries c ON c.id = n.country_id
+                JOIN operators o ON o.id = n.operator_id
+                WHERE a.user_id = ?
+                ORDER BY a.id DESC
+                LIMIT 25
+            ");
+            $st->execute([$uid]);
+            $rows = $st->fetchAll();
+        }
 
         $out = [];
         foreach ($rows as $r) {
@@ -252,6 +300,7 @@ if (str_starts_with($route, 'api/')) {
                 'display_number'    => $r['number_format'] === 'remove_plus' ? $r['local_number'] : $r['phone_number'],
                 'country_name'      => $r['country_name'],
                 'operator_name'     => $r['operator_name'],
+                'range_name'        => $r['range_name'] ?? null,
                 'latest_otp'        => $r['latest_otp'],
                 'sender_id'         => $r['sender_id'],
                 'last_time'         => $r['last_time'],

@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS users (
   login_key_encrypted TEXT NOT NULL,
   login_key_fingerprint CHAR(64) NULL DEFAULT NULL,
   otp_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  status ENUM('active','blocked') NOT NULL DEFAULT 'active',
+  status ENUM('active','blocked','deleted') NOT NULL DEFAULT 'active',
   theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
   last_login_at DATETIME NULL DEFAULT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -151,6 +151,7 @@ CREATE TABLE IF NOT EXISTS number_upload_batches (
   admin_id BIGINT UNSIGNED NOT NULL,
   country_id BIGINT UNSIGNED NOT NULL,
   operator_id BIGINT UNSIGNED NOT NULL,
+  cli_range_id BIGINT UNSIGNED NULL DEFAULT NULL,
   file_name VARCHAR(255) NOT NULL,
   total_lines INT UNSIGNED NOT NULL DEFAULT 0,
   imported_count INT UNSIGNED NOT NULL DEFAULT 0,
@@ -170,13 +171,15 @@ CREATE TABLE IF NOT EXISTS numbers (
   country_id BIGINT UNSIGNED NOT NULL,
   operator_id BIGINT UNSIGNED NOT NULL,
   batch_id BIGINT UNSIGNED NULL DEFAULT NULL,
+  cli_range_id BIGINT UNSIGNED NULL DEFAULT NULL,
   phone_number VARCHAR(32) NOT NULL,
   local_number VARCHAR(32) NOT NULL,
-  status ENUM('available','allocated','expired','released','disabled','archived') NOT NULL DEFAULT 'available',
+  status ENUM('available','allocated','used','expired','released','disabled','archived') NOT NULL DEFAULT 'available',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_numbers_phone (phone_number),
   KEY idx_numbers_alloc (country_id, operator_id, status, updated_at),
+  KEY idx_numbers_range (cli_range_id, status),
   KEY idx_numbers_provider (provider_id),
   KEY idx_numbers_batch (batch_id),
   CONSTRAINT fk_numbers_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -557,7 +560,7 @@ CALL sm_add_index('users', 'uq_users_login_fingerprint', 'login_key_fingerprint'
 -- Widening an ENUM is safe to repeat; run only when the table exists.
 SET @has_numbers = (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'numbers');
 SET @sql = IF(@has_numbers > 0,
-  "ALTER TABLE `numbers` MODIFY COLUMN `status` ENUM('available','allocated','expired','released','disabled','archived') NOT NULL DEFAULT 'available'",
+  "ALTER TABLE `numbers` MODIFY COLUMN `status` ENUM('available','allocated','used','expired','released','disabled','archived') NOT NULL DEFAULT 'available'",
   'SELECT 1');
 PREPARE stmt FROM @sql;
 EXECUTE stmt;
@@ -572,6 +575,22 @@ CALL sm_add_column('users', 'theme_preference', "ENUM('light','dark') NOT NULL D
 CALL sm_add_column('billing_events', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
 CALL sm_add_column('billing_events', 'currency_symbol', "VARCHAR(10) NULL DEFAULT NULL");
 CALL sm_add_index('billing_events', 'idx_billing_range', 'cli_range_id', 0);
+
+-- Numbers belong to a CLI Range (added by Admin under a range).
+-- One-time use: a number taken by a user becomes 'used' after its
+-- reservation ends and is never given to anyone again.
+CALL sm_add_column('numbers', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
+CALL sm_add_index('numbers', 'idx_numbers_range', 'cli_range_id, status', 0);
+CALL sm_add_column('number_upload_batches', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
+
+-- Users: allow soft-deleted accounts (Agent can delete his own users).
+SET @has_users = (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users');
+SET @sql = IF(@has_users > 0,
+  "ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active','blocked','deleted') NOT NULL DEFAULT 'active'",
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 DROP PROCEDURE IF EXISTS sm_add_column;
 DROP PROCEDURE IF EXISTS sm_add_index;

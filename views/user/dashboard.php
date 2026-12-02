@@ -11,8 +11,8 @@ renderUserHeader('Dashboard', 'dashboard');
 
 <div class="card">
   <div style="margin-bottom:12px;">
-    <label>Search Country / Operator</label>
-    <input type="search" id="selectSearch" placeholder="Type to filter country and operator lists..." autocomplete="off">
+    <label>Search Country / CLI Range</label>
+    <input type="search" id="selectSearch" placeholder="Type to filter country and CLI Range lists..." autocomplete="off">
   </div>
   <div style="margin-bottom:12px;">
     <label>Country</label>
@@ -25,9 +25,9 @@ renderUserHeader('Dashboard', 'dashboard');
   </div>
 
   <div style="margin-bottom:6px;">
-    <label>Operator</label>
-    <select id="operatorSelect" disabled>
-      <option value="">Select Operator</option>
+    <label>CLI Range</label>
+    <select id="rangeSelect" disabled>
+      <option value="">Select CLI Range</option>
     </select>
   </div>
 
@@ -57,35 +57,36 @@ renderUserHeader('Dashboard', 'dashboard');
 <script>
 const CSRF = <?= json_encode($csrf) ?>;
 const countryEl = document.getElementById('countrySelect');
-const operatorEl = document.getElementById('operatorSelect');
+const rangeEl = document.getElementById('rangeSelect');
 const getBtn = document.getElementById('getBtn');
 const getStatus = document.getElementById('getStatus');
 const listEl = document.getElementById('myNumbersList');
 
-countryEl.addEventListener('change', async () => {
+async function loadRanges() {
   const cid = countryEl.value;
-  operatorEl.innerHTML = '<option value="">Loading...</option>';
-  operatorEl.disabled = true;
-  if (!cid) { operatorEl.innerHTML = '<option value="">Select Operator</option>'; return; }
+  rangeEl.innerHTML = '<option value="">Loading...</option>';
+  rangeEl.disabled = true;
+  if (!cid) { rangeEl.innerHTML = '<option value="">Select CLI Range</option>'; return; }
 
-  const res = await fetch('<?= app_url('/api/operators') ?>?country_id=' + encodeURIComponent(cid));
+  const res = await fetch('<?= app_url('/api/ranges') ?>?country_id=' + encodeURIComponent(cid));
   const data = await res.json();
-  operatorEl.innerHTML = '<option value="">Select Operator</option>';
-  (data.operators || []).forEach(op => {
+  rangeEl.innerHTML = '<option value="">Select CLI Range</option>';
+  (data.ranges || []).forEach(rg => {
     const opt = document.createElement('option');
-    opt.value = op.id;
-    opt.textContent = op.name;
-    operatorEl.appendChild(opt);
+    opt.value = rg.id;
+    opt.textContent = rg.name + ' (' + rg.available_count + ' available)';
+    rangeEl.appendChild(opt);
   });
-  operatorEl.disabled = false;
-});
+  rangeEl.disabled = false;
+}
+countryEl.addEventListener('change', loadRanges);
 
 getBtn.addEventListener('click', async () => {
   const cid = countryEl.value;
-  const oid = operatorEl.value;
+  const rid = rangeEl.value;
   const fmt = document.querySelector('input[name="num_format"]:checked').value;
-  if (!cid || !oid) {
-    getStatus.innerHTML = '<span style="color:#f87171;">Please select both Country and Operator.</span>';
+  if (!cid || !rid) {
+    getStatus.innerHTML = '<span style="color:#f87171;">Please select both Country and CLI Range.</span>';
     return;
   }
 
@@ -95,8 +96,7 @@ getBtn.addEventListener('click', async () => {
 
   const fd = new FormData();
   fd.append('_csrf', CSRF);
-  fd.append('country_id', cid);
-  fd.append('operator_id', oid);
+  fd.append('range_id', rid);
   fd.append('format', fmt);
 
   try {
@@ -105,6 +105,7 @@ getBtn.addEventListener('click', async () => {
     if (data.ok) {
       getStatus.innerHTML = '<span style="color:#34d399;">Number Allocated: ' + data.display + '</span>';
       loadMyNumbers();
+      loadRanges();
     } else {
       getStatus.innerHTML = '<span style="color:#f87171;">' + (data.message || 'No Available Number') + '</span>';
     }
@@ -122,7 +123,7 @@ async function loadMyNumbers() {
     const data = await res.json();
     const items = data.numbers || [];
     if (items.length === 0) {
-      listEl.innerHTML = '<p style="color:var(--muted);font-size:13px;">No numbers allocated yet. Select Country & Operator above and click GET.</p>';
+      listEl.innerHTML = '<p style="color:var(--muted);font-size:13px;">No numbers allocated yet. Select Country & CLI Range above and click GET.</p>';
       return;
     }
     listEl.innerHTML = items.map(n => `
@@ -130,7 +131,7 @@ async function loadMyNumbers() {
         <div class="num-top">
           <div>
             <div class="phone-txt" onclick="copyText('${n.display_number}', 'Number')">${n.display_number}</div>
-            <div class="meta-txt">${n.country_name} / ${n.operator_name}</div>
+            <div class="meta-txt">${n.country_name} / ${n.range_name || n.operator_name}</div>
           </div>
           <div style="text-align:right;">
             <span class="exp-badge">${n.reservation_label}</span>
@@ -154,7 +155,7 @@ async function loadMyNumbers() {
 
 document.getElementById('selectSearch').addEventListener('input', function () {
   const q = this.value.toLowerCase();
-  [countryEl, operatorEl].forEach(sel => {
+  [countryEl, rangeEl].forEach(sel => {
     Array.from(sel.options).forEach(o => { o.hidden = q !== '' && o.value !== '' && !o.textContent.toLowerCase().includes(q); });
   });
 });

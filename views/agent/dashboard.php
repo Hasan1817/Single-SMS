@@ -11,7 +11,7 @@ $q = function(string $sql, array $params = []) use ($pdo) {
     return $s->fetchColumn();
 };
 
-$totalUsers    = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ?", [$agentId]);
+$totalUsers    = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ? AND status != 'deleted'", [$agentId]);
 $activeUsers   = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ? AND status = 'active'", [$agentId]);
 $todaySms      = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND DATE(billed_at) = CURDATE()", [$agentId]);
 $monthlySms    = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND YEAR(billed_at)=YEAR(CURDATE()) AND MONTH(billed_at)=MONTH(CURDATE())", [$agentId]);

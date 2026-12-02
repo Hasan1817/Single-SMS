@@ -64,6 +64,24 @@ information_schema checks), keeps all existing data, and never duplicates the
 payment methods. Fresh and upgraded installs end with the same schema.
 Back up your database before upgrading, as with any database change.
 
+## Numbers: CLI Range stock, one-time use
+
+- In **Admin → Numbers (TXT Upload)**, numbers are added under a **CLI
+  Range** of the same country; only numbers matching the range prefix are
+  imported, and each number is stored with its range.
+- A User picks **Country → CLI Range** and clicks GET to take **one number
+  at a time** (click GET again / refresh for the next one).
+- Numbers are **one-time use**: once a user takes a number it is never shown
+  to or given to any other user. After its 24-hour reservation ends it
+  becomes `used` forever — it never returns to the available pool.
+- An SMS received on a number shows only in that number's user's account,
+  and only that SMS credits the User and Agent balances at their range
+  rates.
+- The **Agent account contains no numbers and no number features** (no
+  Terminal). An Agent only creates and controls his own user accounts:
+  create, edit, set rates, **block / unblock**, **delete**, and **reset the
+  Login Key** when a user forgets it, plus billing/payment control.
+
 ## Roles: who sees what
 
 - **Super Admin** sees NO user information — no user lists, no total user

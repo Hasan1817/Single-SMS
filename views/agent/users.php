@@ -101,6 +101,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         $pdo->prepare("UPDATE users SET status = ? WHERE id = ? AND agent_id = ?")->execute([$st, $uid, $agentId]);
         $msg = "User #{$uid} status changed to {$st}.";
     }
+
+    if ($action === 'delete_user') {
+        $uid = (int)($_POST['user_id'] ?? 0);
+        // Soft delete: the account can no longer log in and disappears from
+        // the Agent's lists, while billing history stays intact.
+        try {
+            $del = $pdo->prepare("UPDATE users SET status = 'deleted' WHERE id = ? AND agent_id = ?");
+            $del->execute([$uid, $agentId]);
+            if ($del->rowCount() > 0) {
+                $msg = "User #{$uid} deleted. The account can no longer log in.";
+            }
+        } catch (Throwable $e) {
+            $err = 'Delete is not available yet. Please ask the Super Admin to re-import database/database.sql once.';
+        }
+    }
 }
 
 $uStmt = $pdo->prepare("
@@ -108,7 +123,7 @@ $uStmt = $pdo->prepare("
       (SELECT COUNT(*) FROM billing_events be WHERE be.user_id = u.id) AS total_sms
     FROM users u
     LEFT JOIN user_balances b ON b.user_id = u.id
-    WHERE u.agent_id = ?
+    WHERE u.agent_id = ? AND u.status != 'deleted'
     ORDER BY u.id DESC
 ");
 $uStmt->execute([$agentId]);
@@ -198,6 +213,12 @@ renderAgentHeader('User Management & Rates', 'users');
               <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
               <input type="hidden" name="new_status" value="<?= $u['status'] === 'active' ? 'blocked' : 'active' ?>">
               <button class="btn btn-danger" style="padding:5px 9px;"><?= $u['status'] === 'active' ? 'Block' : 'Unblock' ?></button>
+            </form>
+            <form method="POST" style="display:inline;" onsubmit="return confirm('Delete this user account? The user will no longer be able to log in.');">
+              <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+              <input type="hidden" name="action" value="delete_user">
+              <input type="hidden" name="user_id" value="<?= $u['id'] ?>">
+              <button class="btn btn-danger" style="padding:5px 9px;">Delete</button>
             </form>
           </td>
         </tr>
