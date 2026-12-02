@@ -104,7 +104,8 @@ if (str_starts_with($route, $adminBase . '/')) {
     $map = [
         'dashboard'       => 'dashboard.php',
         'agents'          => 'agents.php',
-        'users'           => 'users.php',
+        'cli-ranges'      => 'cli_ranges.php',
+        'agent-withdrawals' => 'agent_withdrawals.php',
         'providers'       => 'providers.php',
         'operators'       => 'operators.php',
         'numbers'         => 'numbers.php',
@@ -127,6 +128,8 @@ if (str_starts_with($route, 'agent/')) {
     if ($sub === 'dashboard') { require __DIR__ . '/views/agent/dashboard.php'; exit; }
     if ($sub === 'users')     { require __DIR__ . '/views/agent/users.php'; exit; }
     if ($sub === 'payments')  { require __DIR__ . '/views/agent/payments.php'; exit; }
+    if ($sub === 'cli-ranges') { require __DIR__ . '/views/agent/cli_ranges.php'; exit; }
+    if ($sub === 'withdrawals') { require __DIR__ . '/views/agent/withdrawals.php'; exit; }
     if ($sub === 'terminal')  { require __DIR__ . '/views/user/terminal.php'; exit; }
     if ($sub === 'profile')   { require __DIR__ . '/views/agent/profile.php'; exit; }
     if ($sub === 'security')  { require __DIR__ . '/views/agent/security.php'; exit; }

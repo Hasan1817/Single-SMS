@@ -64,6 +64,31 @@ information_schema checks), keeps all existing data, and never duplicates the
 payment methods. Fresh and upgraded installs end with the same schema.
 Back up your database before upgrading, as with any database change.
 
+## Roles: who sees what
+
+- **Super Admin** sees NO user information — no user lists, no total user
+  counts, no user earnings. The Admin account manages providers, countries,
+  operators, numbers, **CLI Ranges**, agents, and **agent withdrawals** only.
+- **Agent** sees everything about his own users: total users, user earnings,
+  user accounts and rates, and pays user withdrawals himself.
+- **User** sees only his own numbers, OTPs, earnings and payments.
+
+## CLI Ranges and pricing
+
+- In **Admin → CLI Ranges**, the Super Admin creates a range per country with
+  a custom name and a number prefix (for example `88017`), selects a currency
+  symbol ($, €, £, … or a custom symbol), and sets the **Agent price rate**
+  paid per billable SMS received on a number in that range.
+- In **Agent → CLI Range Rates**, each Agent sets the **User rate** per range
+  (same currency, never higher than his Agent rate) for his own users.
+- When an SMS is billed, the number's prefix is matched to the longest active
+  CLI Range: the Agent earns the range rate, the User earns the Agent's range
+  rate, and the range + currency are stored on the billing event. Numbers
+  outside every range keep the previous operator/user rates.
+- Agents withdraw their earnings from **Agent → My Withdrawals** (balance is
+  tracked per currency); the Super Admin approves or rejects each request in
+  **Admin → Agent Withdrawals**.
+
 ## Background theme (white default, dark optional)
 
 Every dashboard (User, Agent, Super Admin) starts with a **white background**

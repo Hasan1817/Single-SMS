@@ -7,11 +7,10 @@ $statusFilter = $_GET['status'] ?? 'all';
 $search = trim($_GET['q'] ?? '');
 
 $sql = "
-    SELECT s.*, c.name AS country_name, o.name AS operator_name, u.name AS user_name
+    SELECT s.*, c.name AS country_name, o.name AS operator_name
     FROM sms_messages s
     LEFT JOIN countries c ON c.id = s.country_id
     LEFT JOIN operators o ON o.id = s.operator_id
-    LEFT JOIN users u ON u.id = s.user_id
     WHERE 1=1
 ";
 $params = [];
@@ -26,7 +25,7 @@ if ($search !== '') {
 }
 $page = max(1, (int)($_GET['page'] ?? 1));
 $perPage = 50;
-$countSql = str_replace('SELECT s.*, c.name AS country_name, o.name AS operator_name, u.name AS user_name', 'SELECT COUNT(*)', $sql);
+$countSql = str_replace('SELECT s.*, c.name AS country_name, o.name AS operator_name', 'SELECT COUNT(*)', $sql);
 $cs = $pdo->prepare($countSql);
 $cs->execute($params);
 $totalRows = (int)$cs->fetchColumn();
@@ -54,14 +53,13 @@ renderAdminHeader('SMS Monitoring & Global Logs', 'sms_monitor');
 
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Time (UTC)</th><th>Number</th><th>Country / Operator</th><th>User</th><th>Sender</th><th>OTP</th><th>Status</th><th>Billed</th></tr></thead>
+      <thead><tr><th>Time (UTC)</th><th>Number</th><th>Country / Operator</th><th>Sender</th><th>OTP</th><th>Status</th><th>Billed</th></tr></thead>
       <tbody>
         <?php foreach ($messages as $m): ?>
         <tr>
           <td style="color:var(--muted);"><?= Security::e($m['received_at']) ?></td>
           <td style="font-family:monospace;"><?= Security::e($m['phone_number']) ?></td>
           <td><?= Security::e(($m['country_name'] ?? '-') . ' / ' . ($m['operator_name'] ?? '-')) ?></td>
-          <td><?= Security::e($m['user_name'] ?? '—') ?></td>
           <td><?= Security::e($m['sender_id'] ?? '-') ?></td>
           <td style="color:var(--cyan);font-weight:700;"><?= Security::e($m['extracted_otp'] ?? '-') ?></td>
           <td><span class="badge <?= $m['attribution_status']==='matched'?'badge-ok':'badge-err' ?>"><?= Security::e($m['attribution_status']) ?></span></td>

@@ -84,6 +84,20 @@ $bs = $pdo->prepare("SELECT * FROM user_balances WHERE user_id = ?"); $bs->execu
 $bal = $bs->fetch() ?: ['available_balance'=>0,'pending_withdrawal'=>0,'total_paid'=>0];
 $ms = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(user_rate),0) AS earn FROM billing_events WHERE user_id = ? AND MONTH(billed_at)=MONTH(CURDATE()) AND YEAR(billed_at)=YEAR(CURDATE())"); $ms->execute([$uid]);
 $monthStats = $ms->fetch();
+
+// Earnings broken down by currency (CLI Ranges may pay in different currencies).
+$earnByCurrency = '';
+try {
+    $ec = $pdo->prepare("SELECT COALESCE(currency_symbol, '$') AS sym, COALESCE(SUM(user_rate),0) AS total FROM billing_events WHERE user_id = ? GROUP BY sym ORDER BY sym ASC");
+    $ec->execute([$uid]);
+    $parts = [];
+    foreach ($ec->fetchAll() as $row) {
+        if ((float)$row['total'] != 0.0) { $parts[] = $row['sym'] . number_format((float)$row['total'], 4); }
+    }
+    $earnByCurrency = $parts ? implode(' · ', $parts) : '';
+} catch (Throwable $e) {
+    $earnByCurrency = '';
+}
 $methods = $pdo->query("SELECT * FROM payment_methods WHERE status='active'")->fetchAll();
 $as = $pdo->prepare("SELECT upa.*, pm.name AS method_name FROM user_payment_accounts upa JOIN payment_methods pm ON pm.id=upa.payment_method_id WHERE upa.user_id=? ORDER BY upa.id DESC"); $as->execute([$uid]);
 $accounts = $as->fetchAll();
@@ -100,7 +114,7 @@ renderUserHeader('Bank & Earnings', 'bank');
 
 <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-bottom:16px;">
   <div class="card" style="margin:0;"><small style="color:var(--muted)">Month OTP</small><div style="font-size:20px;font-weight:800;color:var(--cyan)"><?= (int)$monthStats['cnt'] ?></div></div>
-  <div class="card" style="margin:0;"><small style="color:var(--muted)">Month Earnings</small><div style="font-size:20px;font-weight:800;color:var(--cyan)">$<?= number_format((float)$monthStats['earn'], 4) ?></div></div>
+  <div class="card" style="margin:0;"><small style="color:var(--muted)">Month Earnings</small><div style="font-size:20px;font-weight:800;color:var(--cyan)">$<?= number_format((float)$monthStats['earn'], 4) ?></div><?php if ($earnByCurrency !== ''): ?><small style="color:var(--muted)">All-time by currency: <?= Security::e($earnByCurrency) ?></small><?php endif; ?></div>
   <div class="card" style="margin:0;"><small style="color:var(--muted)">Available</small><div style="font-size:20px;font-weight:800;color:#34d399">$<?= number_format((float)$bal['available_balance'], 4) ?></div></div>
   <div class="card" style="margin:0;"><small style="color:var(--muted)">Pending</small><div style="font-size:20px;font-weight:800;color:#fbbf24">$<?= number_format((float)$bal['pending_withdrawal'], 4) ?></div></div>
   <div class="card" style="margin:0;"><small style="color:var(--muted)">Last Payment</small><div style="font-size:20px;font-weight:800;color:var(--cyan)"><?= $lastPayment ? '$' . number_format((float)$lastPayment['amount'], 4) : 'None' ?></div><?php if ($lastPayment): ?><small style="color:var(--muted)"><?= Security::e($lastPayment['processed_at'] ?? '') ?> UTC</small><?php endif; ?></div>

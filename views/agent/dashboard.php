@@ -15,8 +15,26 @@ $totalUsers    = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ?", [$agen
 $activeUsers   = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ? AND status = 'active'", [$agentId]);
 $todaySms      = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND DATE(billed_at) = CURDATE()", [$agentId]);
 $monthlySms    = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND YEAR(billed_at)=YEAR(CURDATE()) AND MONTH(billed_at)=MONTH(CURDATE())", [$agentId]);
-$agentEarnings = (float)$q("SELECT COALESCE(SUM(agent_margin), 0) FROM billing_events WHERE agent_id = ?", [$agentId]);
-$userEarnings  = (float)$q("SELECT COALESCE(SUM(user_rate), 0) FROM billing_events WHERE agent_id = ?", [$agentId]);
+// Earnings grouped by currency (CLI Ranges can pay in different currencies).
+$moneyByCurrency = function (string $column) use ($pdo, $agentId): string {
+    try {
+        $st = $pdo->prepare("SELECT COALESCE(currency_symbol, '$') AS sym, COALESCE(SUM({$column}), 0) AS total FROM billing_events WHERE agent_id = ? GROUP BY sym ORDER BY sym ASC");
+        $st->execute([$agentId]);
+        $parts = [];
+        foreach ($st->fetchAll() as $row) {
+            if ((float)$row['total'] != 0.0) {
+                $parts[] = $row['sym'] . number_format((float)$row['total'], 4);
+            }
+        }
+        return $parts ? implode(' · ', $parts) : '$0.0000';
+    } catch (Throwable $e) {
+        $st = $pdo->prepare("SELECT COALESCE(SUM({$column}), 0) FROM billing_events WHERE agent_id = ?");
+        $st->execute([$agentId]);
+        return '$' . number_format((float)$st->fetchColumn(), 4);
+    }
+};
+$agentEarnings = $moneyByCurrency('agent_margin');
+$userEarnings  = $moneyByCurrency('user_rate');
 $pendingPay    = (int)$q("SELECT COUNT(*) FROM payment_requests WHERE agent_id = ? AND status = 'pending'", [$agentId]);
 $approvedPay   = (float)$q("SELECT COALESCE(SUM(amount), 0) FROM payment_requests WHERE agent_id = ? AND status = 'approved'", [$agentId]);
 $inactiveUsers = $totalUsers - $activeUsers;
@@ -34,8 +52,8 @@ renderAgentHeader('Agent Dashboard', 'dashboard');
   <div class="card"><div class="stat-label">Pending Key Reset Requests</div><div class="stat-val"><?= $pendingResets ?></div></div>
   <div class="card"><div class="stat-label">Today's Billable SMS</div><div class="stat-val"><?= number_format($todaySms) ?></div></div>
   <div class="card"><div class="stat-label">Monthly SMS</div><div class="stat-val"><?= number_format($monthlySms) ?></div></div>
-  <div class="card"><div class="stat-label">Agent Commission</div><div class="stat-val">$<?= number_format($agentEarnings, 4) ?></div></div>
-  <div class="card"><div class="stat-label">Total User Earnings</div><div class="stat-val">$<?= number_format($userEarnings, 4) ?></div></div>
+  <div class="card"><div class="stat-label">Agent Commission</div><div class="stat-val"><?= Security::e($agentEarnings) ?></div></div>
+  <div class="card"><div class="stat-label">Total User Earnings</div><div class="stat-val"><?= Security::e($userEarnings) ?></div></div>
   <div class="card"><div class="stat-label">Pending Payments</div><div class="stat-val"><?= $pendingPay ?></div></div>
   <div class="card"><div class="stat-label">Total Paid to Users</div><div class="stat-val">$<?= number_format($approvedPay, 4) ?></div></div>
 </div>

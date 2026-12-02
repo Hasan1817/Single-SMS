@@ -25,7 +25,8 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
     $nav = [
         ['dashboard',       '/dashboard',       'Dashboard',             'grid'],
         ['agents',          '/agents',          'Agents',                'users'],
-        ['users',           '/users',           'Users',                 'user'],
+        ['cli-ranges',      '/cli-ranges',      'CLI Ranges',            'globe'],
+        ['agent-withdrawals', '/agent-withdrawals', 'Agent Withdrawals', 'wallet'],
         ['providers',       '/providers',       'Providers & API',       'server'],
         ['operators',       '/operators',       'Countries & Operators', 'globe'],
         ['numbers',         '/numbers',         'Number TXT Upload',     'upload'],

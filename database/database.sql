@@ -255,6 +255,59 @@ CREATE TABLE IF NOT EXISTS provider_cdr (
   CONSTRAINT fk_provider_cdr_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- CLI Ranges: number prefix ranges created by Super Admin per country.
+-- agent_rate = amount the platform pays the Agent for each billable SMS
+-- received on a number in this range, in the range's currency.
+CREATE TABLE IF NOT EXISTS cli_ranges (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(191) NOT NULL,
+  country_id BIGINT UNSIGNED NOT NULL,
+  prefix VARCHAR(20) NOT NULL,
+  currency_symbol VARCHAR(10) NOT NULL DEFAULT '$',
+  agent_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
+  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_ranges_country (country_id),
+  KEY idx_ranges_prefix (prefix),
+  KEY idx_ranges_status (status),
+  CONSTRAINT fk_ranges_country FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Per-Agent user rate for each CLI Range: what the Agent pays his own
+-- Users for each billable SMS in that range (same currency as the range).
+CREATE TABLE IF NOT EXISTS agent_range_rates (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  agent_id BIGINT UNSIGNED NOT NULL,
+  cli_range_id BIGINT UNSIGNED NOT NULL,
+  user_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_agent_range (agent_id, cli_range_id),
+  KEY idx_agent_range_rates_range (cli_range_id),
+  CONSTRAINT fk_arr_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_arr_range FOREIGN KEY (cli_range_id) REFERENCES cli_ranges(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Agent withdrawal requests to the platform (Super Admin approves/rejects).
+CREATE TABLE IF NOT EXISTS agent_payment_requests (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  agent_id BIGINT UNSIGNED NOT NULL,
+  amount DECIMAL(12,6) NOT NULL,
+  currency_symbol VARCHAR(10) NOT NULL DEFAULT '$',
+  payment_method VARCHAR(191) NOT NULL,
+  account_details VARCHAR(500) NOT NULL,
+  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
+  rejection_reason VARCHAR(255) NULL DEFAULT NULL,
+  transaction_reference VARCHAR(191) NULL DEFAULT NULL,
+  processed_at DATETIME NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_agent_payreq_agent_status (agent_id, status),
+  KEY idx_agent_payreq_status (status, id),
+  CONSTRAINT fk_agent_payreq_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS billing_events (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   sms_message_id BIGINT UNSIGNED NOT NULL,
@@ -268,18 +321,22 @@ CREATE TABLE IF NOT EXISTS billing_events (
   user_rate DECIMAL(12,6) NOT NULL,
   platform_margin DECIMAL(12,6) NOT NULL,
   agent_margin DECIMAL(12,6) NOT NULL,
+  cli_range_id BIGINT UNSIGNED NULL DEFAULT NULL,
+  currency_symbol VARCHAR(10) NULL DEFAULT NULL,
   billed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE KEY uq_billing_sms (sms_message_id),
   KEY idx_billing_agent_time (agent_id, billed_at),
   KEY idx_billing_user_time (user_id, billed_at),
   KEY idx_billing_operator (operator_id),
+  KEY idx_billing_range (cli_range_id),
   CONSTRAINT fk_billing_sms FOREIGN KEY (sms_message_id) REFERENCES sms_messages(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_billing_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_billing_operator FOREIGN KEY (operator_id) REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_billing_number FOREIGN KEY (number_id) REFERENCES numbers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT fk_billing_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE
+  CONSTRAINT fk_billing_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT fk_billing_range FOREIGN KEY (cli_range_id) REFERENCES cli_ranges(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS financial_ledger (
@@ -510,6 +567,11 @@ DEALLOCATE PREPARE stmt;
 CALL sm_add_column('admins', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
 CALL sm_add_column('agents', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
 CALL sm_add_column('users', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
+
+-- CLI Range billing snapshot on each billing event (range + currency used)
+CALL sm_add_column('billing_events', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
+CALL sm_add_column('billing_events', 'currency_symbol', "VARCHAR(10) NULL DEFAULT NULL");
+CALL sm_add_index('billing_events', 'idx_billing_range', 'cli_range_id', 0);
 
 DROP PROCEDURE IF EXISTS sm_add_column;
 DROP PROCEDURE IF EXISTS sm_add_index;

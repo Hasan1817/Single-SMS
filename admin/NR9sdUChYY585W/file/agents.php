@@ -39,7 +39,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
 $agents = $pdo->query("
     SELECT a.*,
-      (SELECT COUNT(*) FROM users u WHERE u.agent_id = a.id) AS total_users,
       (SELECT COUNT(*) FROM billing_events b WHERE b.agent_id = a.id) AS total_sms,
       (SELECT COALESCE(SUM(agent_margin), 0) FROM billing_events b WHERE b.agent_id = a.id) AS agent_profit
     FROM agents a
@@ -72,14 +71,13 @@ renderAdminHeader('Agent Management', 'agents');
   <h3 style="margin-bottom:14px;">All Agents</h3>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Users</th><th>Billable SMS</th><th>Agent Margin</th><th>Status</th><th>Action</th></tr></thead>
+      <thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Billable SMS</th><th>Agent Margin</th><th>Status</th><th>Action</th></tr></thead>
       <tbody>
         <?php foreach ($agents as $a): ?>
         <tr>
           <td>#<?= $a['id'] ?></td>
           <td><?= Security::e($a['name']) ?></td>
           <td><?= Security::e($a['email']) ?></td>
-          <td><?= (int)$a['total_users'] ?></td>
           <td><?= number_format((int)$a['total_sms']) ?></td>
           <td style="color:var(--cyan);font-weight:700;">$<?= number_format((float)$a['agent_profit'], 4) ?></td>
           <td><span class="badge <?= $a['status'] === 'active' ? 'badge-ok' : 'badge-err' ?>"><?= Security::e($a['status']) ?></span></td>

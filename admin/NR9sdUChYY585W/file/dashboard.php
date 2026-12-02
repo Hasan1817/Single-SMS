@@ -12,13 +12,23 @@ $stats = [
     'numbers_avail' => (int)$pdo->query("SELECT COUNT(*) FROM numbers WHERE status='available'")->fetchColumn(),
     'numbers_alloc' => (int)$pdo->query("SELECT COUNT(*) FROM numbers WHERE status='allocated'")->fetchColumn(),
     'agents' => (int)$pdo->query("SELECT COUNT(*) FROM agents")->fetchColumn(),
-    'users' => (int)$pdo->query("SELECT COUNT(*) FROM users")->fetchColumn(),
+    'cli_ranges' => 0,
+    'agent_withdraw_pending' => 0,
     'sms_today' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE DATE(received_at) = CURDATE()")->fetchColumn(),
     'sms_month' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE YEAR(received_at)=YEAR(CURDATE()) AND MONTH(received_at)=MONTH(CURDATE())")->fetchColumn(),
     'sms_total' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages")->fetchColumn(),
 ];
 
-$rev = $pdo->query("SELECT COALESCE(SUM(provider_rate),0) AS provider_rev, COALESCE(SUM(agent_rate),0) AS agent_alloc, COALESCE(SUM(user_rate),0) AS user_earn, COALESCE(SUM(platform_margin),0) AS platform_margin FROM billing_events")->fetch();
+$rev = $pdo->query("SELECT COALESCE(SUM(provider_rate),0) AS provider_rev, COALESCE(SUM(agent_rate),0) AS agent_alloc, COALESCE(SUM(platform_margin),0) AS platform_margin FROM billing_events")->fetch();
+
+// User information (total users, user earnings) lives in the Agent account
+// only — the Super Admin sees agents, CLI ranges and agent withdrawals.
+try {
+    $stats['cli_ranges'] = (int)$pdo->query("SELECT COUNT(*) FROM cli_ranges WHERE status='active'")->fetchColumn();
+    $stats['agent_withdraw_pending'] = (int)$pdo->query("SELECT COUNT(*) FROM agent_payment_requests WHERE status='pending'")->fetchColumn();
+} catch (Throwable $e) {
+    // Older database without the new tables yet.
+}
 
 function sms_bar_chart(string $title, array $rows, string $labelKey, string $valueKey, bool $money = false): void
 {
@@ -58,10 +68,11 @@ renderAdminHeader('Super Admin Dashboard', 'dashboard');
   <div class="card"><div class="stat-label">Today's SMS</div><div class="stat-val"><?= number_format($stats['sms_today']) ?></div></div>
   <div class="card"><div class="stat-label">Monthly / Total SMS</div><div class="stat-val"><?= number_format($stats['sms_month']) ?> / <?= number_format($stats['sms_total']) ?></div></div>
   <div class="card"><div class="stat-label">Available / Allocated / Total Numbers</div><div class="stat-val"><?= number_format($stats['numbers_avail']) ?> / <?= number_format($stats['numbers_alloc']) ?> / <?= number_format($stats['numbers_total']) ?></div></div>
-  <div class="card"><div class="stat-label">Total Agents / Users</div><div class="stat-val"><?= $stats['agents'] ?> / <?= $stats['users'] ?></div></div>
+  <div class="card"><div class="stat-label">Total Agents</div><div class="stat-val"><?= $stats['agents'] ?></div></div>
+  <div class="card"><div class="stat-label">Active CLI Ranges</div><div class="stat-val"><?= $stats['cli_ranges'] ?></div></div>
+  <div class="card"><div class="stat-label">Pending Agent Withdrawals</div><div class="stat-val"><?= $stats['agent_withdraw_pending'] ?></div></div>
   <div class="card"><div class="stat-label">Provider Revenue</div><div class="stat-val">$<?= number_format((float)$rev['provider_rev'], 4) ?></div></div>
   <div class="card"><div class="stat-label">Agent Allocation</div><div class="stat-val">$<?= number_format((float)$rev['agent_alloc'], 4) ?></div></div>
-  <div class="card"><div class="stat-label">User Earnings</div><div class="stat-val">$<?= number_format((float)$rev['user_earn'], 4) ?></div></div>
   <div class="card"><div class="stat-label">Platform Gross Margin</div><div class="stat-val">$<?= number_format((float)$rev['platform_margin'], 4) ?></div></div>
 </div>
 <?php

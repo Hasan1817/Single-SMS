@@ -13,10 +13,12 @@ class SmsBillingService
             // SMS এবং সংশ্লিষ্ট রেট লোড করা
             $stmt = $pdo->prepare("
                 SELECT s.id, s.provider_id, s.operator_id, s.number_id, s.user_id, s.agent_id, s.is_billed,
-                       o.provider_rate, o.agent_rate, u.otp_rate AS user_rate
+                       o.provider_rate, o.agent_rate, u.otp_rate AS user_rate,
+                       n.phone_number, n.country_id AS number_country_id
                 FROM sms_messages s
                 JOIN operators o ON o.id = s.operator_id
                 JOIN users u ON u.id = s.user_id
+                JOIN numbers n ON n.id = s.number_id
                 WHERE s.id = ? AND s.attribution_status = 'matched'
                 LIMIT 1
                 FOR UPDATE
@@ -31,22 +33,88 @@ class SmsBillingService
 
             $providerRate   = round((float)$row['provider_rate'], 6);
             $agentRate      = round((float)$row['agent_rate'], 6);
-            $userRate       = min(round((float)$row['user_rate'], 6), $agentRate);
+            $userRate       = round((float)$row['user_rate'], 6);
+            $cliRangeId     = null;
+            $currencySymbol = null;
+
+            // CLI Range pricing: when the number falls inside an active CLI
+            // Range (longest prefix match), the Agent is paid the range's
+            // agent_rate and the User is paid the rate that Agent set for
+            // this range (agent_range_rates). Without a matching range (or
+            // on an older database without the tables) the operator/user
+            // rates above apply unchanged.
+            $hasRangeCols = false;
+            try {
+                $hasRangeCols = (bool)$pdo->query(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_events' AND COLUMN_NAME = 'cli_range_id'"
+                )->fetchColumn();
+            } catch (Throwable $e) {
+                $hasRangeCols = false;
+            }
+            if ($hasRangeCols) {
+                try {
+                    $digits = preg_replace('/\D+/', '', (string)$row['phone_number']);
+                    $rStmt = $pdo->prepare("
+                        SELECT id, agent_rate, currency_symbol
+                        FROM cli_ranges
+                        WHERE status = 'active' AND ? LIKE CONCAT(prefix, '%')
+                        ORDER BY (country_id = ?) DESC, LENGTH(prefix) DESC
+                        LIMIT 1
+                    ");
+                    $rStmt->execute([$digits, (int)$row['number_country_id']]);
+                    $range = $rStmt->fetch();
+                    if ($range) {
+                        $cliRangeId     = (int)$range['id'];
+                        $currencySymbol = (string)$range['currency_symbol'];
+                        $agentRate      = round((float)$range['agent_rate'], 6);
+                        $uStmt = $pdo->prepare(
+                            "SELECT user_rate FROM agent_range_rates WHERE agent_id = ? AND cli_range_id = ? LIMIT 1"
+                        );
+                        $uStmt->execute([(int)$row['agent_id'], $cliRangeId]);
+                        $rangeUserRate = $uStmt->fetchColumn();
+                        if ($rangeUserRate !== false) {
+                            $userRate = round((float)$rangeUserRate, 6);
+                        }
+                    }
+                } catch (Throwable $e) {
+                    $cliRangeId = null;
+                    $currencySymbol = null;
+                }
+            }
+
+            $userRate       = min($userRate, $agentRate);
             $platformMargin = round($providerRate - $agentRate, 6);
             $agentMargin    = round($agentRate - $userRate, 6);
 
             // ১. Billing Event (Unique প্রতি SMS)
-            $bStmt = $pdo->prepare("
-                INSERT INTO billing_events
-                  (sms_message_id, provider_id, operator_id, number_id, user_id, agent_id,
-                   provider_rate, agent_rate, user_rate, platform_margin, agent_margin)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ");
-            $bStmt->execute([
-                $row['id'], $row['provider_id'], $row['operator_id'], $row['number_id'],
-                $row['user_id'], $row['agent_id'],
-                $providerRate, $agentRate, $userRate, $platformMargin, $agentMargin
-            ]);
+            if ($hasRangeCols) {
+                $bStmt = $pdo->prepare("
+                    INSERT INTO billing_events
+                      (sms_message_id, provider_id, operator_id, number_id, user_id, agent_id,
+                       provider_rate, agent_rate, user_rate, platform_margin, agent_margin,
+                       cli_range_id, currency_symbol)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+                $bStmt->execute([
+                    $row['id'], $row['provider_id'], $row['operator_id'], $row['number_id'],
+                    $row['user_id'], $row['agent_id'],
+                    $providerRate, $agentRate, $userRate, $platformMargin, $agentMargin,
+                    $cliRangeId, $currencySymbol
+                ]);
+            } else {
+                $bStmt = $pdo->prepare("
+                    INSERT INTO billing_events
+                      (sms_message_id, provider_id, operator_id, number_id, user_id, agent_id,
+                       provider_rate, agent_rate, user_rate, platform_margin, agent_margin)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
+                $bStmt->execute([
+                    $row['id'], $row['provider_id'], $row['operator_id'], $row['number_id'],
+                    $row['user_id'], $row['agent_id'],
+                    $providerRate, $agentRate, $userRate, $platformMargin, $agentMargin
+                ]);
+            }
             $billingId = (int)$pdo->lastInsertId();
 
             // ২. Immutable Financial Ledger (Platform, Agent, User)
