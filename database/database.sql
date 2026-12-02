@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS agents (
   password_hash VARCHAR(255) NOT NULL,
   telegram_username VARCHAR(191) NULL DEFAULT NULL,
   whatsapp_number VARCHAR(32) NULL DEFAULT NULL,
+  min_user_withdrawal DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
   status ENUM('active','blocked') NOT NULL DEFAULT 'active',
   theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
   last_login_at DATETIME NULL DEFAULT NULL,
@@ -300,6 +301,7 @@ CREATE TABLE IF NOT EXISTS agent_payment_requests (
   currency_symbol VARCHAR(10) NOT NULL DEFAULT '$',
   payment_method VARCHAR(191) NOT NULL,
   account_details VARCHAR(500) NOT NULL,
+  payment_details TEXT NULL DEFAULT NULL,
   status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
   rejection_reason VARCHAR(255) NULL DEFAULT NULL,
   transaction_reference VARCHAR(191) NULL DEFAULT NULL,
@@ -370,10 +372,34 @@ CREATE TABLE IF NOT EXISTS user_balances (
 CREATE TABLE IF NOT EXISTS payment_methods (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(191) NOT NULL,
+  method_type ENUM('mobile_wallet','crypto','bank','other') NOT NULL DEFAULT 'other',
+  fields TEXT NULL DEFAULT NULL,
   status ENUM('active','disabled') NOT NULL DEFAULT 'active',
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_payment_methods_name (name)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Agent's own saved payout accounts (e.g. his bKash number or crypto wallet),
+-- set from his own account and reused for withdrawals.
+CREATE TABLE IF NOT EXISTS agent_payment_accounts (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  agent_id BIGINT UNSIGNED NOT NULL,
+  payment_method_id BIGINT UNSIGNED NOT NULL,
+  account_details TEXT NOT NULL,
+  payment_details TEXT NULL DEFAULT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY idx_apa_agent (agent_id),
+  CONSTRAINT fk_apa_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT fk_apa_method FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Key/value system settings (e.g. minimum Agent withdrawal set by Admin).
+CREATE TABLE IF NOT EXISTS system_settings (
+  setting_key VARCHAR(191) PRIMARY KEY,
+  setting_value VARCHAR(500) NULL DEFAULT NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS user_payment_accounts (
@@ -381,6 +407,7 @@ CREATE TABLE IF NOT EXISTS user_payment_accounts (
   user_id BIGINT UNSIGNED NOT NULL,
   payment_method_id BIGINT UNSIGNED NOT NULL,
   account_details TEXT NOT NULL,
+  payment_details TEXT NULL DEFAULT NULL,
   is_verified TINYINT(1) NOT NULL DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -394,6 +421,7 @@ CREATE TABLE IF NOT EXISTS payment_requests (
   user_id BIGINT UNSIGNED NOT NULL,
   agent_id BIGINT UNSIGNED NOT NULL,
   payment_account_id BIGINT UNSIGNED NOT NULL,
+  payment_details TEXT NULL DEFAULT NULL,
   billing_period VARCHAR(50) NOT NULL,
   total_sms INT UNSIGNED NOT NULL DEFAULT 0,
   amount DECIMAL(12,6) NOT NULL,
@@ -592,6 +620,15 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- Payment system: method types + custom fields, per-request payment
+-- details, minimum withdrawal rules.
+CALL sm_add_column('payment_methods', 'method_type', "ENUM('mobile_wallet','crypto','bank','other') NOT NULL DEFAULT 'other'");
+CALL sm_add_column('payment_methods', 'fields', "TEXT NULL DEFAULT NULL");
+CALL sm_add_column('user_payment_accounts', 'payment_details', "TEXT NULL DEFAULT NULL");
+CALL sm_add_column('payment_requests', 'payment_details', "TEXT NULL DEFAULT NULL");
+CALL sm_add_column('agent_payment_requests', 'payment_details', "TEXT NULL DEFAULT NULL");
+CALL sm_add_column('agents', 'min_user_withdrawal', "DECIMAL(12,6) NOT NULL DEFAULT 0.000000");
+
 DROP PROCEDURE IF EXISTS sm_add_column;
 DROP PROCEDURE IF EXISTS sm_add_index;
 
@@ -606,3 +643,13 @@ INSERT INTO payment_methods (name, status) VALUES
   ('Nagad', 'active'),
   ('Bank Transfer', 'active')
 ON DUPLICATE KEY UPDATE status = VALUES(status);
+
+-- Give the standard methods their proper type so the right fields
+-- (operator + mobile number, wallet address, bank details) appear.
+UPDATE payment_methods SET method_type = 'crypto' WHERE name IN ('Binance ID', 'USDT TRC20') AND method_type = 'other';
+UPDATE payment_methods SET method_type = 'mobile_wallet' WHERE name IN ('bKash', 'Nagad', 'Rocket') AND method_type = 'other';
+UPDATE payment_methods SET method_type = 'bank' WHERE name = 'Bank Transfer' AND method_type = 'other';
+
+INSERT INTO system_settings (setting_key, setting_value) VALUES
+  ('min_agent_withdrawal', '0')
+ON DUPLICATE KEY UPDATE setting_key = setting_key;

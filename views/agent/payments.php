@@ -83,18 +83,33 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     }
 }
 
-$pStmt = $pdo->prepare("
-    SELECT pr.*, u.name AS user_name, pm.name AS method_name, upa.account_details, pt.transaction_reference
-    FROM payment_requests pr
-    JOIN users u ON u.id = pr.user_id
-    JOIN user_payment_accounts upa ON upa.id = pr.payment_account_id
-    JOIN payment_methods pm ON pm.id = upa.payment_method_id
-    LEFT JOIN payment_transactions pt ON pt.payment_request_id = pr.id
-    WHERE pr.agent_id = ?
-    ORDER BY pr.id DESC
-");
-$pStmt->execute([$agentId]);
-$requests = $pStmt->fetchAll();
+try {
+    $pStmt = $pdo->prepare("
+        SELECT pr.*, u.name AS user_name, pm.name AS method_name, pm.method_type, pm.fields AS method_fields, upa.account_details, pt.transaction_reference
+        FROM payment_requests pr
+        JOIN users u ON u.id = pr.user_id
+        JOIN user_payment_accounts upa ON upa.id = pr.payment_account_id
+        JOIN payment_methods pm ON pm.id = upa.payment_method_id
+        LEFT JOIN payment_transactions pt ON pt.payment_request_id = pr.id
+        WHERE pr.agent_id = ?
+        ORDER BY pr.id DESC
+    ");
+    $pStmt->execute([$agentId]);
+    $requests = $pStmt->fetchAll();
+} catch (Throwable $e) {
+    $pStmt = $pdo->prepare("
+        SELECT pr.*, u.name AS user_name, pm.name AS method_name, NULL AS method_type, NULL AS method_fields, upa.account_details, pt.transaction_reference
+        FROM payment_requests pr
+        JOIN users u ON u.id = pr.user_id
+        JOIN user_payment_accounts upa ON upa.id = pr.payment_account_id
+        JOIN payment_methods pm ON pm.id = upa.payment_method_id
+        LEFT JOIN payment_transactions pt ON pt.payment_request_id = pr.id
+        WHERE pr.agent_id = ?
+        ORDER BY pr.id DESC
+    ");
+    $pStmt->execute([$agentId]);
+    $requests = $pStmt->fetchAll();
+}
 
 $totalPaid = 0.0; $totalPending = 0.0;
 foreach ($requests as $r) {
@@ -123,7 +138,7 @@ renderAgentHeader('Agent Payment Management', 'payments');
           <td><?= Security::e($r['user_name']) ?></td>
           <td><?= Security::e($r['billing_period']) ?></td>
           <td style="color:var(--cyan);font-weight:700;">$<?= number_format((float)$r['amount'], 4) ?></td>
-          <td><strong><?= Security::e($r['method_name']) ?></strong><br><small><?= Security::e($r['account_details']) ?></small></td>
+          <td><strong><?= Security::e($r['method_name']) ?></strong><br><small><?= Security::e(!empty($r['payment_details']) ? (PaymentFields::summaryFromJson(['method_type' => $r['method_type'] ?? 'other', 'fields' => $r['method_fields'] ?? null], $r['payment_details']) ?: $r['account_details']) : $r['account_details']) ?></small></td>
           <td>
             <span class="badge <?= $r['status']==='approved'?'b-ok':($r['status']==='pending'?'b-warn':'b-err') ?>">
               <?= strtoupper(Security::e($r['status'])) ?>

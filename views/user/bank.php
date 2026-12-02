@@ -24,7 +24,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
     if ($action === 'save_bank' || $action === 'edit_bank') {
         $methodId = (int)($_POST['payment_method_id'] ?? 0);
-        $details  = trim($_POST['account_details'] ?? '');
         $otpCode  = trim($_POST['email_otp'] ?? '');
         $accId    = (int)($_POST['payment_account_id'] ?? 0);
 
@@ -32,20 +31,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         $oStmt->execute([$uid]);
         $otpRow = $oStmt->fetch();
 
+        $methodRow = null;
+        if ($methodId > 0) {
+            $mStmt = $pdo->prepare("SELECT * FROM payment_methods WHERE id = ? AND status = 'active' LIMIT 1");
+            $mStmt->execute([$methodId]);
+            $methodRow = $mStmt->fetch() ?: null;
+        }
+        $collected = $methodRow ? PaymentFields::collect($methodRow, $_POST) : ['ok' => false, 'error' => 'Select Payment Method and enter account details.'];
+
         if (!$otpRow || !password_verify($otpCode, $otpRow['otp_hash'])) {
             $err = 'Invalid or expired Email OTP.';
-        } elseif ($methodId <= 0 || $details === '') {
-            $err = 'Select Payment Method and enter account details.';
+        } elseif (!$collected['ok']) {
+            $err = $collected['error'];
         } else {
+            $details = $collected['summary'];
+            $detailsJson = json_encode($collected['values'], JSON_UNESCAPED_UNICODE);
             $pdo->prepare("UPDATE email_otps SET used_at = NOW() WHERE id = ?")->execute([$otpRow['id']]);
-            if ($action === 'edit_bank' && $accId > 0) {
-                $pdo->prepare("UPDATE user_payment_accounts SET payment_method_id=?, account_details=?, is_verified=1 WHERE id=? AND user_id=?")
-                    ->execute([$methodId, $details, $accId, $uid]);
-                $msg = 'Payment account updated and verified.';
-            } else {
-                $pdo->prepare("INSERT INTO user_payment_accounts (user_id, payment_method_id, account_details, is_verified) VALUES (?, ?, ?, 1)")
-                    ->execute([$uid, $methodId, $details]);
-                $msg = 'Payment account verified and saved.';
+            try {
+                if ($action === 'edit_bank' && $accId > 0) {
+                    $pdo->prepare("UPDATE user_payment_accounts SET payment_method_id=?, account_details=?, payment_details=?, is_verified=1 WHERE id=? AND user_id=?")
+                        ->execute([$methodId, $details, $detailsJson, $accId, $uid]);
+                    $msg = 'Payment account updated and verified.';
+                } else {
+                    $pdo->prepare("INSERT INTO user_payment_accounts (user_id, payment_method_id, account_details, payment_details, is_verified) VALUES (?, ?, ?, ?, 1)")
+                        ->execute([$uid, $methodId, $details, $detailsJson]);
+                    $msg = 'Payment account verified and saved.';
+                }
+            } catch (Throwable $e) {
+                // Older database without payment_details: save summary only.
+                if ($action === 'edit_bank' && $accId > 0) {
+                    $pdo->prepare("UPDATE user_payment_accounts SET payment_method_id=?, account_details=?, is_verified=1 WHERE id=? AND user_id=?")
+                        ->execute([$methodId, $details, $accId, $uid]);
+                    $msg = 'Payment account updated and verified.';
+                } else {
+                    $pdo->prepare("INSERT INTO user_payment_accounts (user_id, payment_method_id, account_details, is_verified) VALUES (?, ?, ?, 1)")
+                        ->execute([$uid, $methodId, $details]);
+                    $msg = 'Payment account verified and saved.';
+                }
             }
         }
     }
@@ -53,6 +75,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     if ($action === 'request_payout') {
         $accId = (int)($_POST['payment_account_id'] ?? 0);
         $amount = round((float)($_POST['amount'] ?? 0), 6);
+
+        // Minimum withdrawal set by this user's Agent.
+        $minUserWithdrawal = 0.0;
+        try {
+            $minStmt = $pdo->prepare("SELECT min_user_withdrawal FROM agents WHERE id = ? LIMIT 1");
+            $minStmt->execute([$agentId]);
+            $minUserWithdrawal = (float)$minStmt->fetchColumn();
+        } catch (Throwable $e) {
+            $minUserWithdrawal = 0.0;
+        }
 
         try {
             $pdo->beginTransaction();
@@ -63,13 +95,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
             if ($amount <= 0 || $amount > $avail) {
                 $pdo->rollBack();
                 $err = 'Insufficient available balance.';
+            } elseif ($minUserWithdrawal > 0 && $amount < $minUserWithdrawal) {
+                $pdo->rollBack();
+                $err = 'Minimum withdrawal amount set by your Agent is $' . number_format($minUserWithdrawal, 4) . '. You cannot withdraw below this amount.';
             } else {
                 $smsCount = (int)$pdo->query("SELECT COUNT(*) FROM billing_events WHERE user_id = {$uid} AND MONTH(billed_at)=MONTH(CURDATE()) AND YEAR(billed_at)=YEAR(CURDATE())")->fetchColumn();
                 $period = gmdate('F Y');
+                // Snapshot the account's payment details onto the request.
+                $detailsJson = null;
+                try {
+                    $accStmt = $pdo->prepare("SELECT payment_details FROM user_payment_accounts WHERE id = ? AND user_id = ? LIMIT 1");
+                    $accStmt->execute([$accId, $uid]);
+                    $detailsJson = $accStmt->fetchColumn() ?: null;
+                } catch (Throwable $e) {
+                    $detailsJson = null;
+                }
                 $pdo->prepare("UPDATE user_balances SET available_balance = available_balance - ?, pending_withdrawal = pending_withdrawal + ? WHERE user_id = ?")
                     ->execute([$amount, $amount, $uid]);
-                $pdo->prepare("INSERT INTO payment_requests (user_id, agent_id, payment_account_id, billing_period, total_sms, amount, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')")
-                    ->execute([$uid, $agentId, $accId, $period, $smsCount, $amount]);
+                try {
+                    $pdo->prepare("INSERT INTO payment_requests (user_id, agent_id, payment_account_id, payment_details, billing_period, total_sms, amount, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending')")
+                        ->execute([$uid, $agentId, $accId, $detailsJson, $period, $smsCount, $amount]);
+                } catch (Throwable $e) {
+                    $pdo->prepare("INSERT INTO payment_requests (user_id, agent_id, payment_account_id, billing_period, total_sms, amount, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')")
+                        ->execute([$uid, $agentId, $accId, $period, $smsCount, $amount]);
+                }
                 $pdo->commit();
                 $msg = 'Payment request submitted to your Agent.';
             }
@@ -105,6 +154,19 @@ $lp = $pdo->prepare("SELECT pr.amount, pr.processed_at, pr.status FROM payment_r
 $lastPayment = $lp->fetch();
 $editAcc = null;
 foreach ($accounts as $a) { if ((int)$a['id'] === (int)($_GET['edit_account'] ?? 0)) { $editAcc = $a; } }
+$editValues = [];
+if ($editAcc && !empty($editAcc['payment_details'])) {
+    $decoded = json_decode((string)$editAcc['payment_details'], true);
+    if (is_array($decoded)) { $editValues = $decoded; }
+}
+$minUserWithdrawal = 0.0;
+try {
+    $minStmt = $pdo->prepare("SELECT min_user_withdrawal FROM agents WHERE id = ? LIMIT 1");
+    $minStmt->execute([$agentId]);
+    $minUserWithdrawal = (float)$minStmt->fetchColumn();
+} catch (Throwable $e) {
+    $minUserWithdrawal = 0.0;
+}
 $csrf = Security::csrfToken();
 
 renderUserHeader('Bank & Earnings', 'bank');
@@ -134,11 +196,11 @@ renderUserHeader('Bank & Earnings', 'bank');
     <?php if ($editAcc): ?><input type="hidden" name="payment_account_id" value="<?= (int)$editAcc['id'] ?>"><?php endif; ?>
     <div style="margin-bottom:10px;">
       <label>Payment Method</label>
-      <select name="payment_method_id" required>
+      <select name="payment_method_id" id="bankMethodSelect" required>
         <?php foreach ($methods as $m): ?><option value="<?= $m['id'] ?>" <?= $editAcc && (int)$editAcc['payment_method_id'] === (int)$m['id'] ? 'selected' : '' ?>><?= Security::e($m['name']) ?></option><?php endforeach; ?>
       </select>
     </div>
-    <div style="margin-bottom:10px;"><label>Account Number / Wallet Address</label><input name="account_details" value="<?= Security::e($editAcc['account_details'] ?? '') ?>" required></div>
+    <div id="bankMethodFields"></div>
     <div style="margin-bottom:12px;"><label>Email OTP Code</label><input name="email_otp" placeholder="6-digit OTP" required></div>
     <button class="btn-get">Verify & Save Account</button>
   </form>
@@ -158,9 +220,14 @@ renderUserHeader('Bank & Earnings', 'bank');
         <?php endforeach; ?>
       </select>
     </div>
-    <div style="margin-bottom:12px;"><label>Amount ($)</label><input type="number" step="0.0001" name="amount" max="<?= (float)$bal['available_balance'] ?>" required></div>
+    <div style="margin-bottom:12px;"><label>Amount ($)<?= $minUserWithdrawal > 0 ? ' — minimum $' . number_format($minUserWithdrawal, 4) . ' set by your Agent' : '' ?></label><input type="number" step="0.0001" name="amount" max="<?= (float)$bal['available_balance'] ?>" <?= $minUserWithdrawal > 0 ? 'min="' . number_format($minUserWithdrawal, 4, '.', '') . '"' : '' ?> required></div>
     <button class="btn-get">Submit Payment Request</button>
   </form>
 </div>
 <?php endif; ?>
+<script>
+window.METHOD_FIELDS = <?= PaymentFields::fieldsMapJson($methods) ?>;
+window.PF_VALUES = <?= json_encode($editValues, JSON_UNESCAPED_UNICODE) ?>;
+</script>
+<?= PaymentFields::renderJs('bankMethodSelect', 'bankMethodFields') ?>
 <?php renderUserFooter(); ?>

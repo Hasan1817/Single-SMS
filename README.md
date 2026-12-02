@@ -82,6 +82,25 @@ Back up your database before upgrading, as with any database change.
   create, edit, set rates, **block / unblock**, **delete**, and **reset the
   Login Key** when a user forgets it, plus billing/payment control.
 
+## Payment system: methods with fields + minimum withdrawals
+
+- In **Admin → Payment Configuration**, each payment method has a **type**
+  (Mobile Wallet / Crypto Currency / Bank / Other) and **custom field
+  boxes** the Admin can build (label, text or dropdown, options, required).
+  With no custom boxes, standard fields apply: Mobile Wallet asks for the
+  **operator (bKash, Nagad, Rocket, ...) + mobile number**; Crypto asks for
+  **coin/network + wallet address**; Bank asks for bank/account details.
+- **Agents** save their own payout accounts from their own account
+  (Agent → My Withdrawals → My Payment Accounts) and withdraw to a saved
+  account or by entering the method fields; the Admin approves and the
+  amount is adjusted from the Agent's balance.
+- **Users** save payment accounts the same way (Bank page, email-OTP
+  verified) and request payment; their Agent approves.
+- **Minimum withdrawals:** the Admin sets the minimum Agent withdrawal
+  (Admin → Payment Configuration); each Agent sets the minimum User
+  withdrawal for his own users (Agent → Profile). Nobody can withdraw
+  below their minimum.
+
 ## Roles: who sees what
 
 - **Super Admin** sees NO user information — no user lists, no total user
