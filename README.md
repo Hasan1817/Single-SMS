@@ -11,6 +11,23 @@ PDF invoice flow.
 
 ## Fresh install
 
+The project works both at a domain root and in a subfolder of the web root
+(for example `http://127.0.0.1/SMS1/` on a localhost setup) — URLs and assets
+adjust automatically.
+
+### Easy way: first-run setup page (recommended)
+
+1. Copy the project files to your web root (or a subfolder of it).
+2. Open the site in your browser. While no `.env` file exists, a setup page
+   appears where you set the database name yourself (plus host, username and
+   password). The database is created automatically if it does not exist,
+   all tables are imported, the first Super Admin is created, and `.env` is
+   written for you. After that, setup is locked automatically.
+   (The project folder and `storage/` must be writable by the web server so
+   setup can write `.env` and the app can write logs/uploads.)
+
+### Manual way
+
 1. Copy the project to your web root. Point the document root at the project root
    (the included `.htaccess` provides clean URLs and blocks web access to
    `config/`, `app/`, `storage/`, `cron/`, `database/`, and `.env`).

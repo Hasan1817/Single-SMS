@@ -1,2 +1,0 @@
-# Admin files are included by index.php only; never served directly.
-Require all denied

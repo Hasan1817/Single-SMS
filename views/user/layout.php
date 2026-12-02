@@ -37,18 +37,18 @@ function renderUserHeader(string $pageTitle, string $active): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
-<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
-<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
 </head>
 <body class="user-app">
   <header class="header">
     <div class="h-left">
       <button class="burger" onclick="toggleDrawer()" aria-label="Open menu"><?= $ic['menu'] ?></button>
-      <a href="/dashboard" class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></a>
+      <a href="<?= app_url('/dashboard') ?>" class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></a>
     </div>
     <div class="h-right">
-      <a href="/notifications" class="icon-btn" aria-label="Notifications"><?= $ic['bell'] ?><?php if($unread>0): ?><span class="notif-dot"><?= $unread ?></span><?php endif; ?></a>
-      <a href="/profile" class="icon-btn"><?= $ic['user'] ?><span class="icon-label">Profile</span></a>
+      <a href="<?= app_url('/notifications') ?>" class="icon-btn" aria-label="Notifications"><?= $ic['bell'] ?><?php if($unread>0): ?><span class="notif-dot"><?= $unread ?></span><?php endif; ?></a>
+      <a href="<?= app_url('/profile') ?>" class="icon-btn"><?= $ic['user'] ?><span class="icon-label">Profile</span></a>
     </div>
   </header>
 
@@ -56,9 +56,9 @@ function renderUserHeader(string $pageTitle, string $active): void
   <nav class="drawer" id="userDrawer" aria-label="Main menu">
     <div class="drawer-brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
     <?php foreach ($nav as [$key, $href, $label, $icon]): ?>
-    <a href="<?= $href ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
+    <a href="<?= app_url($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
     <?php endforeach; ?>
-    <a href="/logout" class="nav-logout"><?= $ic['out'] ?>Logout</a>
+    <a href="<?= app_url('/logout') ?>" class="nav-logout"><?= $ic['out'] ?>Logout</a>
   </nav>
 
   <div class="toast" id="toastMsg" role="status" aria-live="polite">Copied!</div>
@@ -70,8 +70,8 @@ function renderUserFooter(): void
 {
 ?>
   </main>
-  <script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-  <script src="/assets/js/app.js"></script>
+  <script src="<?= app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
+  <script src="<?= app_url('/assets/js/app.js') ?>"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>

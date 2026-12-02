@@ -11,14 +11,25 @@ RewriteRule ^(config|app|storage|cron|database)/ - [F,L,NC]
 RewriteRule ^\.env - [F,L,NC]
 RewriteRule ^\.git - [F,L,NC]
 
-# The admin secret-path folder is only reachable through index.php routing:
-# block any direct file access under admin/ (except the router itself).
-RewriteRule ^admin/ - [F,L,NC]
+# Admin files under admin/ are never served directly: every file there is a
+# .php file, blocked by the PHP block below, while clean admin URLs
+# (admin/<segment>/...) are routed to index.php by the rules below. (There
+# is deliberately no admin/.htaccess with "Require all denied": Apache runs
+# that check before rewriting, which would also block the clean admin URLs.)
 
-# Block direct access to PHP files other than the front controller
-RewriteCond %{REQUEST_URI} !^/index\.php$ [NC]
+# Block direct access to PHP files other than the front controller.
+# The index.php exception has no leading ^ anchor so it also matches
+# subfolder installs (e.g. /SMS1/index.php on localhost), not only
+# domain-root installs (/index.php).
+RewriteCond %{REQUEST_URI} !/index\.php$ [NC]
 RewriteCond %{REQUEST_URI} \.php$ [NC]
 RewriteRule ^ - [F,L]
+
+# Admin entry point: admin/<segment> is a real folder on disk, so the
+# generic rule below (which skips existing directories) would not route it.
+# Send it to the front controller explicitly; index.php verifies the segment
+# against ADMIN_SECRET_PATH.
+RewriteRule ^(admin/[^/]+)/?$ index.php?route=$1 [QSA,L]
 
 # Route clean URLs to the front controller (hides ?route= and extensions)
 RewriteCond %{REQUEST_FILENAME} !-f

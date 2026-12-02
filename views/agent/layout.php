@@ -30,8 +30,8 @@ function renderAgentHeader(string $pageTitle, string $active): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
-<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
-<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
 </head>
 <body class="panel-app">
   <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
@@ -39,9 +39,9 @@ function renderAgentHeader(string $pageTitle, string $active): void
     <div class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
     <nav class="nav" aria-label="Agent menu">
       <?php foreach ($nav as [$key, $href, $label, $icon]): ?>
-      <a href="<?= $href ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
+      <a href="<?= app_url($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
       <?php endforeach; ?>
-      <a href="/logout" class="nav-logout"><?= $ic['out'] ?>Logout</a>
+      <a href="<?= app_url('/logout') ?>" class="nav-logout"><?= $ic['out'] ?>Logout</a>
     </nav>
   </aside>
   <div class="main">
@@ -59,7 +59,7 @@ function renderAgentHeader(string $pageTitle, string $active): void
 function renderAgentFooter(): void
 {
     echo '</main></div>'
-        . '<script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>'
-        . '<script src="/assets/js/app.js"></script>'
+        . '<script src="' . app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') . '"></script>'
+        . '<script src="' . app_url('/assets/js/app.js') . '"></script>'
         . Security::renderSourceProtection() . '</body></html>';
 }

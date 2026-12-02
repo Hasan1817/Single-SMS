@@ -122,7 +122,7 @@ class AuthController
 
             $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
             self::logAudit('user', (int)$user['id'], 'user_login');
-            return ['ok' => true, 'redirect' => '/dashboard'];
+            return ['ok' => true, 'redirect' => app_url('/dashboard')];
         }
 
         self::recordAttempt('user', $fingerprint, false);
@@ -156,7 +156,7 @@ class AuthController
 
             $pdo->prepare("UPDATE agents SET last_login_at = NOW() WHERE id = ?")->execute([$agent['id']]);
             self::logAudit('agent', (int)$agent['id'], 'agent_login');
-            return ['ok' => true, 'redirect' => '/agent/dashboard'];
+            return ['ok' => true, 'redirect' => app_url('/agent/dashboard')];
         }
 
         self::recordAttempt('agent', $email, false);
@@ -190,7 +190,7 @@ class AuthController
 
             $pdo->prepare("UPDATE admins SET last_login_at = NOW() WHERE id = ?")->execute([$admin['id']]);
             self::logAudit('admin', (int)$admin['id'], 'admin_login');
-            return ['ok' => true, 'redirect' => '/' . ADMIN_SECRET_PATH . '/dashboard'];
+            return ['ok' => true, 'redirect' => app_url('/' . ADMIN_SECRET_PATH . '/dashboard')];
         }
 
         self::recordAttempt('admin', $email, false);
@@ -202,7 +202,7 @@ class AuthController
         $role = $_SESSION['auth_role'] ?? 'user';
         session_unset();
         session_destroy();
-        $target = ($role === 'admin') ? '/' . ADMIN_SECRET_PATH : (($role === 'agent') ? '/agent/login' : '/login');
+        $target = ($role === 'admin') ? app_url('/' . ADMIN_SECRET_PATH) : (($role === 'agent') ? app_url('/agent/login') : app_url('/login'));
         header("Location: {$target}");
         exit;
     }
@@ -210,7 +210,7 @@ class AuthController
     public static function requireRole(string $role): void
     {
         if (($_SESSION['auth_role'] ?? '') !== $role || empty($_SESSION['auth_id'])) {
-            $target = ($role === 'admin') ? '/' . ADMIN_SECRET_PATH : (($role === 'agent') ? '/agent/login' : '/login');
+            $target = ($role === 'admin') ? app_url('/' . ADMIN_SECRET_PATH) : (($role === 'agent') ? app_url('/agent/login') : app_url('/login'));
             header("Location: {$target}");
             exit;
         }

@@ -11,6 +11,20 @@ require_once __DIR__ . '/app/Services/SmsBillingService.php';
 require_once __DIR__ . '/app/Services/SmsSyncService.php';
 require_once __DIR__ . '/app/Services/InvoicePdfService.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
+require_once __DIR__ . '/app/Controllers/SetupController.php';
+
+// ===== FIRST-RUN SETUP (only while no .env exists) =====
+// Lets the owner set the database name himself in the browser; creates the
+// database, imports database/database.sql, creates the first Super Admin
+// and writes .env. Locked automatically once .env exists.
+if (!SetupController::isInstalled()) {
+    $setupResult = null;
+    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+        $setupResult = SetupController::run();
+    }
+    require __DIR__ . '/views/setup.php';
+    exit;
+}
 
 header('X-Frame-Options: SAMEORIGIN');
 header('X-Content-Type-Options: nosniff');

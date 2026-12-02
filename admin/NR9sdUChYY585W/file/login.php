@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // ইতিমধ্যে লগইন করা থাকলে সরাসরি ড্যাশবোর্ডে পাঠাবে
 if (($_SESSION['auth_role'] ?? '') === 'admin' && !empty($_SESSION['auth_id'])) {
-    header('Location: /' . ADMIN_SECRET_PATH . '/dashboard');
+    header('Location: ' . app_url('/' . ADMIN_SECRET_PATH . '/dashboard'));
     exit;
 }
 

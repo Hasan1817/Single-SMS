@@ -43,8 +43,8 @@ renderUserHeader('Transaction History', 'transactions');
           </td>
           <td>
             <?php if ($r['invoice_number']): ?>
-              <a class="btn-sm" href="/invoice?id=<?= urlencode($r['invoice_number']) ?>" target="_blank">Invoice</a>
-              <a class="btn-sm" href="/invoice?id=<?= urlencode($r['invoice_number']) ?>&format=pdf">PDF</a>
+              <a class="btn-sm" href="<?= app_url('/invoice') ?>?id=<?= urlencode($r['invoice_number']) ?>" target="_blank">Invoice</a>
+              <a class="btn-sm" href="<?= app_url('/invoice') ?>?id=<?= urlencode($r['invoice_number']) ?>&format=pdf">PDF</a>
             <?php else: ?>—<?php endif; ?>
           </td>
         </tr>

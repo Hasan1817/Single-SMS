@@ -68,7 +68,7 @@ countryEl.addEventListener('change', async () => {
   operatorEl.disabled = true;
   if (!cid) { operatorEl.innerHTML = '<option value="">Select Operator</option>'; return; }
 
-  const res = await fetch('/api/operators?country_id=' + encodeURIComponent(cid));
+  const res = await fetch('<?= app_url('/api/operators') ?>?country_id=' + encodeURIComponent(cid));
   const data = await res.json();
   operatorEl.innerHTML = '<option value="">Select Operator</option>';
   (data.operators || []).forEach(op => {
@@ -100,7 +100,7 @@ getBtn.addEventListener('click', async () => {
   fd.append('format', fmt);
 
   try {
-    const res = await fetch('/api/get-number', { method: 'POST', body: fd });
+    const res = await fetch('<?= app_url('/api/get-number') ?>', { method: 'POST', body: fd });
     const data = await res.json();
     if (data.ok) {
       getStatus.innerHTML = '<span style="color:#34d399;">Number Allocated: ' + data.display + '</span>';
@@ -118,7 +118,7 @@ getBtn.addEventListener('click', async () => {
 
 async function loadMyNumbers() {
   try {
-    const res = await fetch('/api/my-numbers');
+    const res = await fetch('<?= app_url('/api/my-numbers') ?>');
     const data = await res.json();
     const items = data.numbers || [];
     if (items.length === 0) {
@@ -177,7 +177,7 @@ async function loadMyNumbersTracked() {
 loadMyNumbersTracked();
 let pollTimer = setInterval(loadMyNumbersTracked, 5000);
 try {
-  const es = new EventSource('/api/stream');
+  const es = new EventSource('<?= app_url('/api/stream') ?>');
   es.addEventListener('sms', () => loadMyNumbersTracked());
   es.onerror = () => { es.close(); };
 } catch (e) {}

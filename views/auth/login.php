@@ -13,8 +13,8 @@ $csrf = Security::csrfToken();
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e(APP_NAME) ?> — <?= $titleMap[$mode] ?></title>
-<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
-<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
 </head>
 <body class="auth-page">
   <div class="auth-card">
@@ -51,14 +51,14 @@ $csrf = Security::csrfToken();
     </form>
 
     <?php if ($mode === 'user'): ?>
-      <div class="switch-link">Are you an Agent? <a href="/agent/login">Agent Login</a></div>
+      <div class="switch-link">Are you an Agent? <a href="<?= app_url('/agent/login') ?>">Agent Login</a></div>
     <?php elseif ($mode === 'agent'): ?>
-      <div class="switch-link">User Access? <a href="/login">Login with Key</a></div>
+      <div class="switch-link">User Access? <a href="<?= app_url('/login') ?>">Login with Key</a></div>
     <?php endif; ?>
     <p class="auth-note">Authorized access only. All activity is logged.</p>
   </div>
-  <script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-  <script src="/assets/js/app.js"></script>
+  <script src="<?= app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
+  <script src="<?= app_url('/assets/js/app.js') ?>"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>

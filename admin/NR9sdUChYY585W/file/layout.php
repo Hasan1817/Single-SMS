@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 function renderAdminHeader(string $pageTitle, string $activeMenu): void
 {
-    $base = '/' . ADMIN_SECRET_PATH;
+    $base = app_url('/' . ADMIN_SECRET_PATH);
     $name = Security::e($_SESSION['auth_name'] ?? 'Super Admin');
     $ic = [
         'menu'    => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
@@ -39,8 +39,8 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
-<link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap.min.css">
-<link rel="stylesheet" href="/assets/css/app.css">
+<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
+<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
 </head>
 <body class="panel-app">
   <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
@@ -50,7 +50,7 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
       <?php foreach ($nav as [$key, $path, $label, $icon]): ?>
       <a href="<?= $base . $path ?>" class="<?= $activeMenu === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
       <?php endforeach; ?>
-      <a href="/logout" class="nav-logout"><?= $ic['out'] ?>Logout</a>
+      <a href="<?= app_url('/logout') ?>" class="nav-logout"><?= $ic['out'] ?>Logout</a>
     </nav>
   </aside>
 
@@ -71,8 +71,8 @@ function renderAdminFooter(): void
 ?>
     </main>
   </div>
-  <script src="/assets/vendor/bootstrap/bootstrap.bundle.min.js"></script>
-  <script src="/assets/js/app.js"></script>
+  <script src="<?= app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
+  <script src="<?= app_url('/assets/js/app.js') ?>"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>
