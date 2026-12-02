@@ -13,4 +13,3 @@ storage/invoices/*
 *.log
 *.sql.bak
 *test*dump*.sql
-local_test_seed.sql

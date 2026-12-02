@@ -14,9 +14,11 @@ PDF invoice flow.
 1. Copy the project to your web root. Point the document root at the project root
    (the included `.htaccess` provides clean URLs and blocks web access to
    `config/`, `app/`, `storage/`, `cron/`, `database/`, and `.env`).
-2. Create an empty MySQL database (utf8mb4), then import:
-   - `database/schema.sql` (26 tables)
-   - `database/seeders/seed.sql` (payment methods only)
+2. Create an empty MySQL database (utf8mb4), then import the **one** database
+   file:
+   - `database/database.sql` — this single file creates all 26 tables and
+     adds the 5 standard payment methods. There are no other database files
+     to import.
 3. Copy `.env.example` to `.env` and fill in real values:
    - `APP_ENV=production` on the live server
    - `APP_ENC_KEY` — random 32-character string (encrypts stored API/login keys)
@@ -25,16 +27,25 @@ PDF invoice flow.
    - `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`
    - `WEBHOOK_SECRET` — shared secret for `POST /webhook/provider`
      (header `X-Webhook-Secret`); leave the provider to send it server-to-server
-4. Create the first Super Admin manually — see `database/seeders/README.md`.
-   There is no default password.
+4. Create the first Super Admin manually. There is no default password.
+   Generate a bcrypt hash locally with your own strong password, for example:
+   `php -r "echo password_hash('YOUR_STRONG_PASSWORD', PASSWORD_BCRYPT), PHP_EOL;"`
+   Then run this SQL once (replace the email and the hash with yours):
+   ```sql
+   INSERT INTO admins (name, email, password_hash, status)
+   VALUES ('Super Admin', 'admin@example.com', '<bcrypt-hash>', 'active');
+   ```
+   Never commit the real password or hash to Git.
 5. Log in to the admin panel at `/<ADMIN_SECRET_PATH>` and add providers,
    countries, operators, and numbers. Provider API keys are stored encrypted.
 
 ## Upgrading an existing install
 
-Run every file in `database/migrations/` in order. Migrations are idempotent
-(information_schema-guarded) and safe to run more than once. Fresh and upgraded
-installs converge to the same schema.
+Import the same single file again: `database/database.sql`. It is safe to run
+more than once — it adds any missing tables, columns and indexes (guarded by
+information_schema checks), keeps all existing data, and never duplicates the
+payment methods. Fresh and upgraded installs end with the same schema.
+Back up your database before upgrading, as with any database change.
 
 ## Cron jobs (CLI only)
 
@@ -53,10 +64,12 @@ All cron scripts refuse web access (403) and log to `storage/logs/`.
 
 ## Local development / testing
 
-- Use `database/seeders/local_test_seed.sql` **only** against a local throwaway
-  database. It creates test-only accounts documented inside that file.
-- Run locally with `php -S 127.0.0.1:8080 -t .` after creating a local `.env`.
-- Never run the local test seed against production.
+- Import `database/database.sql` into a local throwaway database, then create
+  your own local test accounts manually (same SQL as the first Super Admin
+  above). No test seed or demo data is shipped.
+- Run locally with `php -S 127.0.0.1:8080 index.php` after creating a local
+  `.env` (using `index.php` as the router matches the clean-URL behaviour of
+  the included `.htaccess`).
 
 ## Security notes
 
@@ -79,6 +92,7 @@ All cron scripts refuse web access (403) and log to `storage/logs/`.
 - `views/` — user, agent, and auth screens
 - `admin/<segment>/file/` — Super Admin screens (folder matches `ADMIN_SECRET_PATH`)
 - `assets/` — vendored Bootstrap 5.3, `css/app.css`, `js/app.js`
-- `database/` — schema, migrations, seeders
+- `database/` — one single file, `database.sql` (plus `.htaccess` blocking web
+  access to the folder)
 - `cron/` — CLI-only background jobs
 - `storage/` — logs and uploads (web access blocked)

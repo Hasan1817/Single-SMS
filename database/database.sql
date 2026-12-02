@@ -1,10 +1,24 @@
--- SMS MONSTER — Full MySQL 8 schema (PRD Part 20 + login_attempts, key_reset_requests)
--- All timestamps stored in UTC. Money columns use DECIMAL(12,6). Never use FLOAT for money.
--- Charset utf8mb4 / utf8mb4_unicode_ci. Run on an empty database for fresh installs.
--- For existing installs use database/migrations/001_upgrade.sql instead.
+-- SMS MONSTER - Single database file (the ONLY database file you need)
+-- Import this ONE file and the database is ready. It works for BOTH cases:
+--   1) Fresh install (empty database): creates all 26 tables and adds the
+--      5 standard payment methods.
+--   2) Existing / old install: adds any missing tables, columns and indexes
+--      and KEEPS all your existing data. Nothing is deleted.
+-- Safe to run more than once: running it again does not error and does not
+-- duplicate data.
+-- Contains NO demo numbers, NO fake OTP and NO default admin/password.
+-- Create the first Super Admin manually - see README.md.
+-- MySQL 8 / MariaDB 10.5+. Charset utf8mb4. Timestamps in UTC.
+-- Money columns use DECIMAL(12,6). Never use FLOAT for money.
+-- NOTE: login_key_fingerprint for old users is backfilled automatically on
+-- each user's next successful login (it cannot be done in SQL).
 
 SET NAMES utf8mb4;
 SET time_zone = '+00:00';
+
+-- ============================================================
+-- PART 1: All 26 tables (created only if they do not exist yet)
+-- ============================================================
 
 CREATE TABLE IF NOT EXISTS admins (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -426,3 +440,80 @@ CREATE TABLE IF NOT EXISTS key_reset_requests (
   CONSTRAINT fk_key_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT fk_key_reset_agent FOREIGN KEY (processed_by_agent_id) REFERENCES agents(id) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ============================================================
+-- PART 2: Upgrade additions for old installs
+-- (guarded by information_schema checks, so they are safe no-ops
+--  on a fresh install and safe to run more than once)
+-- ============================================================
+
+DELIMITER //
+
+DROP PROCEDURE IF EXISTS sm_add_column //
+CREATE PROCEDURE sm_add_column(IN p_table VARCHAR(64), IN p_column VARCHAR(64), IN p_definition TEXT)
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = p_table AND COLUMN_NAME = p_column) THEN
+    SET @sql = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
+    PREPARE stmt FROM @sql;
+    EXECUTE stmt;
+    DEALLOCATE PREPARE stmt;
+  END IF;
+END //
+
+DROP PROCEDURE IF EXISTS sm_add_index //
+CREATE PROCEDURE sm_add_index(IN p_table VARCHAR(64), IN p_index VARCHAR(64), IN p_columns TEXT, IN p_unique TINYINT)
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS
+                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = p_table AND INDEX_NAME = p_index) THEN
+    SET @sql = CONCAT('ALTER TABLE `', p_table, '` ADD ', IF(p_unique = 1, 'UNIQUE ', ''), 'KEY `', p_index, '` (', p_columns, ')');
+    PREPARE stmt FROM @sql;
+    EXECUTE stmt;
+    DEALLOCATE PREPARE stmt;
+  END IF;
+END //
+
+DELIMITER ;
+
+-- Provider additions (PRD Part 13)
+CALL sm_add_column('providers', 'website', "VARCHAR(255) NULL DEFAULT NULL AFTER company_name");
+CALL sm_add_column('providers', 'contact_email', "VARCHAR(191) NULL DEFAULT NULL AFTER website");
+CALL sm_add_column('providers', 'integration_type', "ENUM('REST_API','SMPP') NOT NULL DEFAULT 'REST_API'");
+CALL sm_add_column('providers', 'connection_status', "ENUM('unknown','connected','error') NOT NULL DEFAULT 'unknown'");
+
+-- Provider credentials additions (username / system ID / password-secret, PRD Part 13)
+CALL sm_add_column('provider_credentials', 'username', "VARCHAR(191) NULL DEFAULT NULL");
+CALL sm_add_column('provider_credentials', 'system_id', "VARCHAR(191) NULL DEFAULT NULL");
+CALL sm_add_column('provider_credentials', 'password_encrypted', "TEXT NULL DEFAULT NULL");
+
+-- Country addition (PRD Part 16)
+CALL sm_add_column('countries', 'national_format', "VARCHAR(100) NULL DEFAULT NULL");
+
+-- Users: indexed login-key fingerprint (backfilled on next successful login)
+CALL sm_add_column('users', 'login_key_fingerprint', "CHAR(64) NULL DEFAULT NULL AFTER login_key_encrypted");
+CALL sm_add_index('users', 'uq_users_login_fingerprint', 'login_key_fingerprint', 1);
+
+-- Numbers: allow disabled/archived inventory states (PRD Part 17).
+-- Widening an ENUM is safe to repeat; run only when the table exists.
+SET @has_numbers = (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'numbers');
+SET @sql = IF(@has_numbers > 0,
+  "ALTER TABLE `numbers` MODIFY COLUMN `status` ENUM('available','allocated','expired','released','disabled','archived') NOT NULL DEFAULT 'available'",
+  'SELECT 1');
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+DROP PROCEDURE IF EXISTS sm_add_column;
+DROP PROCEDURE IF EXISTS sm_add_index;
+
+-- ============================================================
+-- PART 3: Standard payment methods (inserted once, never duplicated)
+-- ============================================================
+
+INSERT INTO payment_methods (name, status) VALUES
+  ('Binance ID', 'active'),
+  ('USDT TRC20', 'active'),
+  ('bKash', 'active'),
+  ('Nagad', 'active'),
+  ('Bank Transfer', 'active')
+ON DUPLICATE KEY UPDATE status = VALUES(status);
