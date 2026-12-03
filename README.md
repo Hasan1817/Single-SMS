@@ -1,7 +1,7 @@
 # SMS MONSTER (Single-SMS)
 
 Multi-provider IPRN / SMS receiving platform. PHP 8.2+ / MySQL 8+ (MariaDB compatible).
-Mobile-first dark navy/cyan UI, Bootstrap 5.3 vendored locally (no CDN).
+Mobile-first UI with white background by default (dark navy optional per account), Bootstrap 5.3 vendored locally (no CDN).
 
 Roles: Super Admin (secret admin path), Agent (email + password, own users only),
 User (Login Key only). 24-hour number reservation, real-time OTP via SSE with
@@ -33,7 +33,7 @@ adjust automatically.
    `config/`, `app/`, `storage/`, `cron/`, `database/`, and `.env`).
 2. Create an empty MySQL database (utf8mb4), then import the **one** database
    file:
-   - `database/database.sql` — this single file creates all 26 tables and
+   - `database/database.sql` — this single file creates all 31 tables and
      adds the 5 standard payment methods. There are no other database files
      to import.
 3. Copy `.env.example` to `.env` and fill in real values:
