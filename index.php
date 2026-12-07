@@ -252,9 +252,18 @@ if (str_starts_with($route, 'api/')) {
 
     if ($route === 'api/my-numbers') {
         NumberAllocationService::releaseExpiredAllocations();
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $perPage = 20;
+        $offset = ($page - 1) * $perPage;
+        $total = 0;
+        try {
+            $cnt = $pdo->prepare("SELECT COUNT(*) FROM number_allocations WHERE user_id = ?");
+            $cnt->execute([$uid]);
+            $total = (int)$cnt->fetchColumn();
+        } catch (Throwable $e) {}
         try {
             $st = $pdo->prepare("
-                SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.status AS alloc_status,
+                SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.allocated_at, a.status AS alloc_status,
                        n.provider_id, n.phone_number, n.local_number, c.name AS country_name, o.name AS operator_name,
                        r.name AS range_name,
                        (SELECT extracted_otp FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS latest_otp,
@@ -267,13 +276,13 @@ if (str_starts_with($route, 'api/')) {
                 LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
                 WHERE a.user_id = ?
                 ORDER BY a.id DESC
-                LIMIT 25
+                LIMIT {$perPage} OFFSET {$offset}
             ");
             $st->execute([$uid]);
             $rows = $st->fetchAll();
         } catch (Throwable $e) {
             $st = $pdo->prepare("
-                SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.status AS alloc_status,
+                SELECT a.id AS alloc_id, a.number_format, a.expires_at, a.allocated_at, a.status AS alloc_status,
                        n.provider_id, n.phone_number, n.local_number, c.name AS country_name, o.name AS operator_name,
                        NULL AS range_name,
                        (SELECT extracted_otp FROM sms_messages s WHERE s.allocation_id = a.id ORDER BY s.received_at DESC LIMIT 1) AS latest_otp,
@@ -285,7 +294,7 @@ if (str_starts_with($route, 'api/')) {
                 JOIN operators o ON o.id = n.operator_id
                 WHERE a.user_id = ?
                 ORDER BY a.id DESC
-                LIMIT 25
+                LIMIT {$perPage} OFFSET {$offset}
             ");
             $st->execute([$uid]);
             $rows = $st->fetchAll();
@@ -305,10 +314,17 @@ if (str_starts_with($route, 'api/')) {
                 'latest_otp'        => $r['latest_otp'],
                 'sender_id'         => $r['sender_id'],
                 'last_time'         => $r['last_time'],
+                'allocated_at'      => $r['allocated_at'],
                 'reservation_label' => $label,
             ];
         }
-        echo json_encode(['numbers' => $out]);
+        echo json_encode([
+            'numbers' => $out,
+            'total' => $total,
+            'page' => $page,
+            'per_page' => $perPage,
+            'cooldown_seconds' => NumberAllocationService::cooldownSeconds($uid),
+        ]);
         exit;
     }
     http_response_code(404); echo json_encode(['error' => 'Not found']); exit;

@@ -3,6 +3,40 @@ declare(strict_types=1);
 
 class NumberAllocationService
 {
+    /** Seconds a user must wait after taking one number before taking the next. */
+    public const CLAIM_COOLDOWN_SECONDS = 20;
+
+    /**
+     * Seconds left before this user may take another number (0 = may take now).
+     * Measured from the user's most recent allocation.
+     */
+    public static function cooldownSeconds(int $userId): int
+    {
+        $pdo = Database::getConnection();
+        try {
+            $st = $pdo->prepare("SELECT TIMESTAMPDIFF(SECOND, MAX(allocated_at), NOW()) AS since_last FROM number_allocations WHERE user_id = ?");
+            $st->execute([$userId]);
+            $since = $st->fetchColumn();
+            if ($since === false || $since === null) {
+                return 0;
+            }
+            $wait = self::CLAIM_COOLDOWN_SECONDS - (int)$since;
+            return $wait > 0 ? $wait : 0;
+        } catch (Throwable $e) {
+            return 0;
+        }
+    }
+
+    /** Shared cooldown refusal for both allocate paths. */
+    private static function cooldownRefusal(int $userId): ?array
+    {
+        $wait = self::cooldownSeconds($userId);
+        if ($wait <= 0) {
+            return null;
+        }
+        return ['ok' => false, 'message' => "Please wait {$wait} second(s) before taking another number.", 'wait_seconds' => $wait];
+    }
+
     /**
      * ইউজারের জন্য ১টি Available নম্বর ২৪ ঘণ্টার জন্য Allocate করা
      */
@@ -13,6 +47,10 @@ class NumberAllocationService
 
         // প্রথমে মেয়াদোত্তীর্ণ নম্বরগুলো রিলিজ করে নেওয়া
         self::releaseExpiredAllocations();
+
+        if ($refusal = self::cooldownRefusal($userId)) {
+            return $refusal;
+        }
 
         try {
             $pdo->beginTransaction();
@@ -99,6 +137,10 @@ class NumberAllocationService
         $format = ($format === 'remove_plus') ? 'remove_plus' : 'national';
 
         self::releaseExpiredAllocations();
+
+        if ($refusal = self::cooldownRefusal($userId)) {
+            return $refusal;
+        }
 
         try {
             $pdo->beginTransaction();

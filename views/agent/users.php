@@ -15,12 +15,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     if ($action === 'create_user') {
         $name  = trim($_POST['name'] ?? '');
         $email = strtolower(trim($_POST['email'] ?? ''));
+        $username = trim($_POST['username'] ?? '');
+        $pass  = (string)($_POST['password'] ?? '');
         $tg    = trim($_POST['telegram_username'] ?? '');
         $wa    = trim($_POST['whatsapp_number'] ?? '');
         $rate  = (float)($_POST['otp_rate'] ?? 0);
 
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $err = 'Valid Name and Email are required.';
+        } elseif (!preg_match('/^[A-Za-z0-9_.\-]{3,32}$/', $username)) {
+            $err = 'Username is required (3–32 characters: letters, numbers, _ . -).';
+        } elseif (strlen($pass) < 8) {
+            $err = 'Password is required (at least 8 characters). Give it to the user — they will log in with this username and password.';
         } elseif ($rate < 0 || $rate > $maxAgentRate) {
             $err = "User OTP Rate cannot exceed maximum Agent Rate ($" . number_format($maxAgentRate, 4) . ").";
         } else {
@@ -31,10 +37,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
                 $pdo->beginTransaction();
                 $stmt = $pdo->prepare("
-                    INSERT INTO users (agent_id, name, email, telegram_username, whatsapp_number, login_key_hash, login_key_encrypted, login_key_fingerprint, otp_rate, status)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
+                    INSERT INTO users (agent_id, name, email, username, password_hash, telegram_username, whatsapp_number, login_key_hash, login_key_encrypted, login_key_fingerprint, otp_rate, status)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
                 ");
-                $stmt->execute([$agentId, $name, $email, $tg, $wa, $keyHash, $keyEnc, Security::loginKeyFingerprint($plainKey), $rate]);
+                $stmt->execute([$agentId, $name, $email, $username, password_hash($pass, PASSWORD_BCRYPT), $tg, $wa, $keyHash, $keyEnc, Security::loginKeyFingerprint($plainKey), $rate]);
                 $uid = (int)$pdo->lastInsertId();
 
                 $pdo->prepare("INSERT INTO user_balances (user_id) VALUES (?)")->execute([$uid]);
@@ -42,10 +48,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                     ->execute([$uid, $rate, $agentId]);
                 $pdo->commit();
 
-                $msg = "User '{$name}' created! Login Key: {$plainKey}";
+                $msg = "User '{$name}' created! Username: {$username} — Password: {$pass} (share these with the user; they log in with them).";
             } catch (Throwable $e) {
                 if ($pdo->inTransaction()) $pdo->rollBack();
-                $err = 'Email already exists or failed to create user.';
+                $err = 'Username or Email already exists, or failed to create user.';
             }
         }
     }
@@ -84,14 +90,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         $uid = (int)($_POST['user_id'] ?? 0);
         $name = trim($_POST['name'] ?? '');
         $email = strtolower(trim($_POST['email'] ?? ''));
+        $username = trim($_POST['username'] ?? '');
+        $newPass = (string)($_POST['new_password'] ?? '');
         if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $err = 'Valid Name and Email are required.';
+        } elseif (!preg_match('/^[A-Za-z0-9_.\-]{3,32}$/', $username)) {
+            $err = 'Username is required (3–32 characters: letters, numbers, _ . -).';
+        } elseif ($newPass !== '' && strlen($newPass) < 8) {
+            $err = 'New password must be at least 8 characters (leave empty to keep the current password).';
         } else {
             try {
-                $pdo->prepare("UPDATE users SET name=?, email=?, telegram_username=?, whatsapp_number=? WHERE id=? AND agent_id=?")
-                    ->execute([$name, $email, trim($_POST['telegram_username'] ?? ''), trim($_POST['whatsapp_number'] ?? ''), $uid, $agentId]);
-                $msg = "User #{$uid} updated.";
-            } catch (Throwable $e) { $err = 'Email already exists.'; }
+                if ($newPass !== '') {
+                    $pdo->prepare("UPDATE users SET name=?, email=?, username=?, password_hash=?, telegram_username=?, whatsapp_number=? WHERE id=? AND agent_id=?")
+                        ->execute([$name, $email, $username, password_hash($newPass, PASSWORD_BCRYPT), trim($_POST['telegram_username'] ?? ''), trim($_POST['whatsapp_number'] ?? ''), $uid, $agentId]);
+                    $msg = "User #{$uid} updated. New password: {$newPass} — share it with the user.";
+                } else {
+                    $pdo->prepare("UPDATE users SET name=?, email=?, username=?, telegram_username=?, whatsapp_number=? WHERE id=? AND agent_id=?")
+                        ->execute([$name, $email, $username, trim($_POST['telegram_username'] ?? ''), trim($_POST['whatsapp_number'] ?? ''), $uid, $agentId]);
+                    $msg = "User #{$uid} updated.";
+                }
+            } catch (Throwable $e) { $err = 'Username or Email already exists.'; }
         }
     }
 
@@ -153,7 +171,7 @@ renderAgentHeader('User Management & Rates', 'users');
 <?php if ($resetReqs): ?><div class="card"><h3 style="margin-bottom:10px;">Pending Login Key Reset Requests</h3>
 <?php foreach ($resetReqs as $rq): ?><form method="POST" style="display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap;"><input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>"><input type="hidden" name="action" value="approve_reset_request"><input type="hidden" name="user_id" value="<?= (int)$rq['user_id'] ?>"><span><?= Security::e($rq['user_name']) ?> (#<?= (int)$rq['user_id'] ?>) requested <?= Security::e($rq['requested_at']) ?></span><button class="btn btn-primary">Approve & Generate New Key</button></form><?php endforeach; ?></div><?php endif; ?>
 <?php if ($viewUser): ?><div class="card"><h3 style="margin-bottom:10px;">User #<?= (int)$viewUser['id'] ?></h3><p><strong><?= Security::e($viewUser['name']) ?></strong> — <?= Security::e($viewUser['email']) ?><br>Telegram: <?= Security::e($viewUser['telegram_username'] ?? '-') ?> | WhatsApp: <?= Security::e($viewUser['whatsapp_number'] ?? '-') ?><br>Rate: $<?= number_format((float)$viewUser['otp_rate'], 4) ?> | SMS: <?= number_format((int)$viewUser['total_sms']) ?> | Balance: $<?= number_format((float)$viewUser['balance'], 4) ?> | Status: <?= Security::e($viewUser['status']) ?> | Registered: <?= Security::e($viewUser['created_at'] ?? '-') ?></p></div><?php endif; ?>
-<?php if ($editUser): ?><div class="card"><h3 style="margin-bottom:12px;">Edit User #<?= (int)$editUser['id'] ?></h3><form method="POST"><input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>"><input type="hidden" name="action" value="edit_user"><input type="hidden" name="user_id" value="<?= (int)$editUser['id'] ?>"><div class="form-grid"><div><label>Name *</label><input name="name" value="<?= Security::e($editUser['name']) ?>" required></div><div><label>Email *</label><input type="email" name="email" value="<?= Security::e($editUser['email']) ?>" required></div><div><label>Telegram</label><input name="telegram_username" value="<?= Security::e($editUser['telegram_username'] ?? '') ?>"></div><div><label>WhatsApp</label><input name="whatsapp_number" value="<?= Security::e($editUser['whatsapp_number'] ?? '') ?>"></div></div><button class="btn btn-primary" style="margin-top:12px;">Save User</button></form></div><?php endif; ?>
+<?php if ($editUser): ?><div class="card"><h3 style="margin-bottom:12px;">Edit User #<?= (int)$editUser['id'] ?></h3><form method="POST"><input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>"><input type="hidden" name="action" value="edit_user"><input type="hidden" name="user_id" value="<?= (int)$editUser['id'] ?>"><div class="form-grid"><div><label>Name *</label><input name="name" value="<?= Security::e($editUser['name']) ?>" required></div><div><label>Email *</label><input type="email" name="email" value="<?= Security::e($editUser['email']) ?>" required></div><div><label>Username *</label><input name="username" value="<?= Security::e($editUser['username'] ?? '') ?>" required></div><div><label>New Password (leave empty to keep current)</label><input type="text" name="new_password" placeholder="At least 8 characters" autocomplete="off"></div><div><label>Telegram</label><input name="telegram_username" value="<?= Security::e($editUser['telegram_username'] ?? '') ?>"></div><div><label>WhatsApp</label><input name="whatsapp_number" value="<?= Security::e($editUser['whatsapp_number'] ?? '') ?>"></div></div><button class="btn btn-primary" style="margin-top:12px;">Save User</button></form></div><?php endif; ?>
 <?php if ($historyRows): ?><div class="card"><h3 style="margin-bottom:10px;">Payment History</h3><div class="table-wrap"><table><thead><tr><th>ID</th><th>Period</th><th>Amount</th><th>Method</th><th>Status</th></tr></thead><tbody><?php foreach ($historyRows as $hr): ?><tr><td>#<?= (int)$hr['id'] ?></td><td><?= Security::e($hr['billing_period']) ?></td><td>$<?= number_format((float)$hr['amount'], 4) ?></td><td><?= Security::e($hr['method_name']) ?></td><td><?= Security::e(strtoupper($hr['status'])) ?></td></tr><?php endforeach; ?></tbody></table></div></div><?php endif; ?>
 
 <div class="card">
@@ -164,11 +182,14 @@ renderAgentHeader('User Management & Rates', 'users');
     <div class="form-grid">
       <div><label>Name *</label><input name="name" required></div>
       <div><label>Email *</label><input type="email" name="email" required></div>
+      <div><label>Username *</label><input name="username" placeholder="e.g. rahman_01" required></div>
+      <div><label>Password *</label><input type="text" name="password" placeholder="At least 8 characters" required autocomplete="off"></div>
       <div><label>Telegram Username</label><input name="telegram_username" placeholder="@user"></div>
       <div><label>WhatsApp Number</label><input name="whatsapp_number" placeholder="+880..."></div>
       <div><label>OTP Rate (Max $<?= number_format($maxAgentRate, 4) ?>) *</label><input type="number" step="0.0001" name="otp_rate" placeholder="0.0070" required></div>
     </div>
-    <button class="btn btn-primary" style="margin-top:14px;">Create User & Generate Key</button>
+    <p style="color:var(--muted);font-size:13px;margin-top:10px;">The user logs in with this <strong>Username (or Email) + Password</strong>. Share them with the user after creating the account.</p>
+    <button class="btn btn-primary" style="margin-top:14px;">Create User</button>
   </form>
 </div>
 
@@ -176,7 +197,7 @@ renderAgentHeader('User Management & Rates', 'users');
   <h3 style="margin-bottom:14px;">My Users</h3>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>ID</th><th>User</th><th>Login Key</th><th>OTP Rate</th><th>SMS</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead>
+      <thead><tr><th>ID</th><th>User</th><th>Username</th><th>Login Key</th><th>OTP Rate</th><th>SMS</th><th>Balance</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody>
         <?php foreach ($users as $u):
           $plainKey = Security::decrypt($u['login_key_encrypted']);
@@ -184,6 +205,7 @@ renderAgentHeader('User Management & Rates', 'users');
         <tr>
           <td>#<?= $u['id'] ?></td>
           <td><strong><?= Security::e($u['name']) ?></strong><br><small style="color:var(--muted)"><?= Security::e($u['email']) ?></small></td>
+          <td><?= Security::e($u['username'] ?? '-') ?></td>
           <td><code style="color:var(--cyan);font-size:12px;"><?= Security::e($plainKey) ?></code></td>
           <td>
             <form method="POST" style="display:flex;gap:6px;align-items:center;">

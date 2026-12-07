@@ -67,17 +67,68 @@ class AuthController
         }
     }
 
+    /**
+     * User login — Username or Email + Password (the account the Agent
+     * created for the user). Old accounts can still log in with their
+     * Login Key: enter the SM- key in the first field and leave the
+     * password empty.
+     */
     public static function loginUser(): array
     {
         if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
             return ['ok' => false, 'message' => 'Invalid security token. Refresh and try again.'];
         }
 
-        $loginKey = trim($_POST['login_key'] ?? '');
-        if ($loginKey === '') {
-            return ['ok' => false, 'message' => 'Please enter your Login Key.'];
+        // Accept both the new field names and the old 'login_key' field.
+        $identifier = trim($_POST['identifier'] ?? $_POST['login_key'] ?? '');
+        $password = (string)($_POST['password'] ?? '');
+        if ($identifier === '') {
+            return ['ok' => false, 'message' => 'Please enter your Username, Email or Login Key.'];
         }
 
+        // Legacy path: an SM- Login Key logs in without a password.
+        if (str_starts_with($identifier, 'SM-')) {
+            return self::loginUserByKey($identifier);
+        }
+
+        $identLower = strtolower($identifier);
+        if ($err = self::checkRateLimit('user', $identLower)) {
+            return ['ok' => false, 'message' => $err];
+        }
+        if ($password === '') {
+            self::recordAttempt('user', $identLower, false);
+            return ['ok' => false, 'message' => 'Please enter your password.'];
+        }
+
+        $pdo = Database::getConnection();
+        $user = null;
+        try {
+            $stmt = $pdo->prepare("SELECT id, agent_id, name, email, username, password_hash, status FROM users WHERE (username = ? OR email = ?) AND status = 'active' LIMIT 1");
+            $stmt->execute([$identifier, $identLower]);
+            $candidate = $stmt->fetch();
+        } catch (Throwable $e) {
+            $candidate = false;
+        }
+        if ($candidate && !empty($candidate['password_hash']) && password_verify($password, $candidate['password_hash'])) {
+            $user = $candidate;
+        }
+
+        if ($user !== null) {
+            self::recordAttempt('user', $identLower, true);
+            self::finishUserLogin($pdo, $user);
+            return ['ok' => true, 'redirect' => app_url('/dashboard')];
+        }
+
+        self::recordAttempt('user', $identLower, false);
+        if ($candidate && empty($candidate['password_hash'])) {
+            return ['ok' => false, 'message' => 'No password is set for this account yet. Please ask your Agent to set a password, or log in with your Login Key.'];
+        }
+        return ['ok' => false, 'message' => 'Invalid username/email or password.'];
+    }
+
+    /** Legacy Login Key login (kept for accounts created before passwords). */
+    private static function loginUserByKey(string $loginKey): array
+    {
         $fingerprint = Security::loginKeyFingerprint($loginKey);
         if ($err = self::checkRateLimit('user', $fingerprint)) {
             return ['ok' => false, 'message' => $err];
@@ -114,20 +165,25 @@ class AuthController
 
         if ($user !== null) {
             self::recordAttempt('user', $fingerprint, true);
-            session_regenerate_id(true);
-            $_SESSION['auth_role'] = 'user';
-            $_SESSION['auth_id']   = (int)$user['id'];
-            $_SESSION['agent_id']  = (int)$user['agent_id'];
-            $_SESSION['auth_name'] = $user['name'];
-            self::loadTheme($pdo, 'users', (int)$user['id']);
-
-            $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
-            self::logAudit('user', (int)$user['id'], 'user_login');
+            self::finishUserLogin($pdo, $user);
             return ['ok' => true, 'redirect' => app_url('/dashboard')];
         }
 
         self::recordAttempt('user', $fingerprint, false);
         return ['ok' => false, 'message' => 'Invalid or inactive Login Key.'];
+    }
+
+    private static function finishUserLogin(PDO $pdo, array $user): void
+    {
+        session_regenerate_id(true);
+        $_SESSION['auth_role'] = 'user';
+        $_SESSION['auth_id']   = (int)$user['id'];
+        $_SESSION['agent_id']  = (int)$user['agent_id'];
+        $_SESSION['auth_name'] = $user['name'];
+        self::loadTheme($pdo, 'users', (int)$user['id']);
+
+        $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
+        self::logAudit('user', (int)$user['id'], 'user_login');
     }
 
     public static function loginAgent(): array

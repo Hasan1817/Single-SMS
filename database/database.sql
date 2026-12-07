@@ -55,6 +55,8 @@ CREATE TABLE IF NOT EXISTS users (
   agent_id BIGINT UNSIGNED NOT NULL,
   name VARCHAR(191) NOT NULL,
   email VARCHAR(191) NOT NULL,
+  username VARCHAR(191) NULL DEFAULT NULL,
+  password_hash VARCHAR(255) NULL DEFAULT NULL,
   telegram_username VARCHAR(191) NULL DEFAULT NULL,
   whatsapp_number VARCHAR(32) NULL DEFAULT NULL,
   login_key_hash VARCHAR(255) NOT NULL,
@@ -67,6 +69,7 @@ CREATE TABLE IF NOT EXISTS users (
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_users_email (email),
+  UNIQUE KEY uq_users_username (username),
   UNIQUE KEY uq_users_login_fingerprint (login_key_fingerprint),
   KEY idx_users_agent (agent_id),
   KEY idx_users_status (status),
@@ -583,6 +586,13 @@ CALL sm_add_column('countries', 'national_format', "VARCHAR(100) NULL DEFAULT NU
 -- Users: indexed login-key fingerprint (backfilled on next successful login)
 CALL sm_add_column('users', 'login_key_fingerprint', "CHAR(64) NULL DEFAULT NULL AFTER login_key_encrypted");
 CALL sm_add_index('users', 'uq_users_login_fingerprint', 'login_key_fingerprint', 1);
+
+-- Users: username + password login (created by the Agent).
+-- Old accounts keep logging in with their Login Key until the Agent sets
+-- a username/password for them.
+CALL sm_add_column('users', 'username', "VARCHAR(191) NULL DEFAULT NULL AFTER email");
+CALL sm_add_column('users', 'password_hash', "VARCHAR(255) NULL DEFAULT NULL AFTER username");
+CALL sm_add_index('users', 'uq_users_username', 'username', 1);
 
 -- Numbers: allow disabled/archived inventory states (PRD Part 17).
 -- Widening an ENUM is safe to repeat; run only when the table exists.

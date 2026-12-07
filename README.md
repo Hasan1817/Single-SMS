@@ -101,6 +101,32 @@ Back up your database before upgrading, as with any database change.
   withdrawal for his own users (Agent → Profile). Nobody can withdraw
   below their minimum.
 
+## User accounts: Username / Email + Password
+
+- The **Agent creates each User's account** (Agent → User Management):
+  Name, Email, **Username** and **Password** (at least 8 characters).
+  The user logs in with the **Username (or Email) + Password** the Agent
+  gave them. The Agent can change a user's username or set a new password
+  from Edit, and the user can change their own password from My Profile.
+- Old accounts created before passwords still log in with their
+  **Login Key (SM-...)**: enter the key in the username field and leave
+  the password empty. The Login Key is shown in the Agent's user list
+  as before.
+
+## Taking numbers: one at a time, 20 second wait
+
+- On the User Dashboard: pick **Country → CLI Range**, choose
+  National (+Code) or Remove Plus, then **GET** — one number at a time.
+- After taking a number, the next one needs a **20 second wait**:
+  the server refuses an earlier claim (and says how many seconds are
+  left) and the GET button counts down. The rule is enforced server-side,
+  so refreshing or re-clicking cannot skip it.
+- **My Numbers & Live OTP** shows every taken number in a table like
+  the reference panel: Number (click to copy), OTP in green with a Copy
+  button, Country / Range, when the SMS arrived ("a few seconds ago",
+  "a minute ago", ...), and the reservation status. The list is
+  paginated, 20 per page, with "Showing X to Y of Z records."
+
 ## Roles: who sees what
 
 - **Super Admin** sees NO user information — no user lists, no total user

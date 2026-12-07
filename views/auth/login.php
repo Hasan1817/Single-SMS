@@ -33,9 +33,14 @@ $csrf = Security::csrfToken();
 
       <?php if ($mode === 'user'): ?>
         <div class="form-group">
-          <label for="login_key">Login Key</label>
-          <input type="password" id="login_key" name="login_key" placeholder="Enter your SM-XXXX key" required autofocus>
+          <label for="identifier">Username or Email</label>
+          <input type="text" id="identifier" name="identifier" placeholder="Your username or email" required autofocus autocomplete="username">
         </div>
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input type="password" id="password" name="password" placeholder="••••••••" required autocomplete="current-password">
+        </div>
+        <p class="auth-note" style="margin-top:-6px;">Your Agent created this account for you. Old Login Key (SM-...) still works: enter the key above and leave the password empty.</p>
       <?php else: ?>
         <div class="form-group">
           <label for="email">Email Address</label>
@@ -53,7 +58,7 @@ $csrf = Security::csrfToken();
     <?php if ($mode === 'user'): ?>
       <div class="switch-link">Are you an Agent? <a href="<?= app_url('/agent/login') ?>">Agent Login</a></div>
     <?php elseif ($mode === 'agent'): ?>
-      <div class="switch-link">User Access? <a href="<?= app_url('/login') ?>">Login with Key</a></div>
+      <div class="switch-link">User Access? <a href="<?= app_url('/login') ?>">User Login</a></div>
     <?php endif; ?>
     <p class="auth-note">Authorized access only. All activity is logged.</p>
   </div>
