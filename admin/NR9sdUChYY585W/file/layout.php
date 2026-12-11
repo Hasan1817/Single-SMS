@@ -22,6 +22,7 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
         'sun'     => '<svg class="theme-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
         'moon'    => '<svg class="theme-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
         'alert'   => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>',
+        'plug'    => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>',
     ];
     $nav = [
         ['dashboard',       '/dashboard',       'Dashboard',             'grid'],
@@ -33,6 +34,7 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
         ['numbers',         '/numbers',         'Number TXT Upload',     'upload'],
         ['sms_monitor',     '/sms-monitor',     'SMS Monitoring',        'activity'],
         ['danger',          '/danger',          'Danger SMS',            'alert'],
+        ['smpp',            '/smpp',            'SMPP Connections',      'plug'],
         ['reports',         '/reports',         'Financial Reports',     'chart'],
         ['payments_config', '/payments-config', 'Payment Config',        'wallet'],
         ['settings',        '/settings',        'Settings & Audit Logs', 'gear'],

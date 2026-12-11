@@ -493,5 +493,46 @@ INSERT OR IGNORE INTO payment_methods (name, method_type, status) VALUES
   ('Nagad', 'mobile_wallet', 'active'),
   ('Bank Transfer', 'bank', 'active');
 
+-- SMPP connection accounts: the Super Admin creates a System ID
+-- (username) + password here and gives the connection information to
+-- the other company. The company binds to this system's SMPP server
+-- (smpp/smpp_server.php) and forwards SMS received on the allocated
+-- numbers; each SMS then enters the normal pipeline automatically
+-- (user account / billing / Danger / Live Terminal).
+CREATE TABLE IF NOT EXISTS smpp_accounts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  label TEXT NOT NULL,
+  system_id TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  password_encrypted TEXT NOT NULL,
+  allowed_ip TEXT NULL DEFAULT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  last_bind_at TEXT NULL DEFAULT NULL,
+  last_seen_at TEXT NULL DEFAULT NULL,
+  total_messages INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (system_id)
+);
+CREATE INDEX IF NOT EXISTS idx_smpp_accounts_provider ON smpp_accounts (provider_id);
+CREATE INDEX IF NOT EXISTS idx_smpp_accounts_status ON smpp_accounts (status);
+
+-- One row per SMPP bind session (who connected, from where, how many
+-- SMS they forwarded). Written by the SMPP server program.
+CREATE TABLE IF NOT EXISTS smpp_connection_logs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  smpp_account_id INTEGER NULL DEFAULT NULL REFERENCES smpp_accounts(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  system_id TEXT NULL DEFAULT NULL,
+  ip_address TEXT NOT NULL,
+  bind_type TEXT NULL DEFAULT NULL,
+  messages_received INTEGER NOT NULL DEFAULT 0,
+  connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  disconnected_at TEXT NULL DEFAULT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_smpp_logs_account ON smpp_connection_logs (smpp_account_id, id);
+
 INSERT OR IGNORE INTO system_settings (setting_key, setting_value) VALUES
-  ('min_agent_withdrawal', '0');
+  ('min_agent_withdrawal', '0'),
+  ('smpp_host', ''),
+  ('smpp_port', '2775');

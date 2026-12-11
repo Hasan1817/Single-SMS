@@ -16,7 +16,7 @@ require_once __DIR__ . '/env.php';
 class Database
 {
     /** Bump when database/database.sql gains tables/columns. */
-    private const SCHEMA_VERSION = 2;
+    private const SCHEMA_VERSION = 3;
 
     private static ?PDO $instance = null;
     private static int $txDepth = 0;

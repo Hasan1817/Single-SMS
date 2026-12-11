@@ -7,7 +7,7 @@ DirectoryIndex index.php
 RewriteEngine On
 
 # Block direct web access to internal folders and secret files
-RewriteRule ^(config|app|storage|cron|database)/ - [F,L,NC]
+RewriteRule ^(config|app|storage|cron|database|smpp)/ - [F,L,NC]
 RewriteRule ^\.env - [F,L,NC]
 RewriteRule ^\.git - [F,L,NC]
 

@@ -113,6 +113,7 @@ if (str_starts_with($route, $adminBase . '/')) {
         'numbers'         => 'numbers.php',
         'sms-monitor'     => 'sms_monitor.php',
         'danger'          => 'danger.php',
+        'smpp'            => 'smpp.php',
         'reports'         => 'reports.php',
         'payments-config' => 'payments_config.php',
         'settings'        => 'settings.php',

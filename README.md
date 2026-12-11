@@ -136,6 +136,47 @@ change.
   quarantined/unmatched SMS are converted and credited automatically on
   upgrade.
 
+## SMPP connection (other companies connect to this system)
+
+This is how another company's SMS connection is taken into the system:
+
+1. **Admin → SMPP Connections**: set the public host/server IP and port
+   (default **2775**), then create a connection for the company — select
+   the provider, write a name, and create the **System ID (username) +
+   password** (password auto-generates if left blank). An allowed-IP
+   whitelist for the company's server is optional.
+2. **Give the company the connection information** shown on that page:
+   Host, Port, System ID, Password, Bind Receiver/Transceiver, SMPP v3.4.
+   The company connects their system to yours with it — nothing else to
+   set up.
+3. From then on, every SMS that arrives on the allocated numbers in the
+   company's system is forwarded here automatically and enters the normal
+   pipeline by itself: the collecting user's account + OTP, billing
+   margins, Danger SMS for uncollected numbers, and the Live Terminal.
+
+**The SMPP server program must stay running** on the server:
+
+```bash
+php smpp/smpp_server.php            # port from Admin settings
+php smpp/smpp_server.php --port=2775
+```
+
+- **VPS (recommended)**: keep it alive with systemd or supervisor, e.g.
+  a systemd unit with `ExecStart=/usr/bin/php /path/to/smpp/smpp_server.php`,
+  `Restart=always`, and open the port in the firewall. The Admin SMPP page
+  shows whether the server is running, each connection's last connect
+  time and SMS count, and recent connection sessions.
+- **Windows/XAMPP (local test)**: run the command in a terminal window and
+  keep the window open.
+- **Shared hosting**: usually cannot run a permanent program or open a
+  port, so SMPP will not work there — a VPS is needed for live SMPP.
+
+Supported: SMPP v3.4 `bind_receiver` / `bind_transmitter` /
+`bind_transceiver`, `deliver_sm` and `submit_sm` (both treated as
+incoming SMS), `enquire_link`, `unbind`; GSM 7-bit, Latin-1 and UCS2
+text, `message_payload` long messages. Wrong username/password, disabled
+connections and non-whitelisted IPs are rejected at bind.
+
 ## Roles: who sees what
 
 - **Super Admin** sees NO user information — no user lists, no total user
