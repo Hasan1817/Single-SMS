@@ -16,16 +16,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
             $err = 'Transaction Reference is required to approve payment.';
         } else {
             try {
-                $pdo->beginTransaction();
-                $st = $pdo->prepare("SELECT * FROM payment_requests WHERE id = ? AND agent_id = ? AND status = 'pending' FOR UPDATE");
+                Database::beginImmediate($pdo);
+                $st = $pdo->prepare("SELECT * FROM payment_requests WHERE id = ? AND agent_id = ? AND status = 'pending'");
                 $st->execute([$reqId, $agentId]);
                 $pr = $st->fetch();
 
                 if (!$pr) {
-                    $pdo->rollBack();
+                    Database::rollBackTx($pdo);
                     $err = 'Request not found or already processed.';
                 } else {
-                    $pdo->prepare("UPDATE payment_requests SET status = 'approved', processed_at = NOW() WHERE id = ?")->execute([$reqId]);
+                    $pdo->prepare("UPDATE payment_requests SET status = 'approved', processed_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$reqId]);
                     $pdo->prepare("INSERT INTO payment_transactions (payment_request_id, agent_id, user_id, amount, transaction_reference) VALUES (?, ?, ?, ?, ?)")
                         ->execute([$reqId, $agentId, $pr['user_id'], $pr['amount'], $txRef]);
 
@@ -46,11 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                     $pdo->prepare("INSERT INTO notifications (recipient_role, recipient_id, title, message) VALUES ('user', ?, 'Payment Approved', ?)")
                         ->execute([$pr['user_id'], "Your payment of $" . number_format((float)$pr['amount'], 4) . " has been approved. Ref: {$txRef}"]);
 
-                    $pdo->commit();
+                    Database::commitTx($pdo);
                     $msg = "Payment #{$reqId} approved and Invoice {$invNo} generated.";
                 }
             } catch (Throwable $e) {
-                if ($pdo->inTransaction()) $pdo->rollBack();
+                if (Database::inTx()) Database::rollBackTx($pdo);
                 $err = 'Approval failed. Please try again.';
             }
         }
@@ -59,25 +59,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     if ($action === 'reject') {
         $reason = trim($_POST['reason'] ?? 'Rejected by Agent');
         try {
-            $pdo->beginTransaction();
-            $st = $pdo->prepare("SELECT * FROM payment_requests WHERE id = ? AND agent_id = ? AND status = 'pending' FOR UPDATE");
+            Database::beginImmediate($pdo);
+            $st = $pdo->prepare("SELECT * FROM payment_requests WHERE id = ? AND agent_id = ? AND status = 'pending'");
             $st->execute([$reqId, $agentId]);
             $pr = $st->fetch();
 
             if ($pr) {
-                $pdo->prepare("UPDATE payment_requests SET status = 'rejected', rejection_reason = ?, processed_at = NOW() WHERE id = ?")
+                $pdo->prepare("UPDATE payment_requests SET status = 'rejected', rejection_reason = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?")
                     ->execute([$reason, $reqId]);
                 $pdo->prepare("UPDATE user_balances SET pending_withdrawal = GREATEST(0, pending_withdrawal - ?), available_balance = available_balance + ? WHERE user_id = ?")
                     ->execute([$pr['amount'], $pr['amount'], $pr['user_id']]);
                 $pdo->prepare("INSERT INTO notifications (recipient_role, recipient_id, title, message) VALUES ('user', ?, 'Payment Rejected', ?)")
                     ->execute([$pr['user_id'], "Your payment request was rejected. Reason: {$reason}"]);
-                $pdo->commit();
+                Database::commitTx($pdo);
                 $msg = "Payment #{$reqId} rejected and refunded to user's available balance.";
             } else {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
             }
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
+            if (Database::inTx()) Database::rollBackTx($pdo);
             $err = 'Rejection failed.';
         }
     }

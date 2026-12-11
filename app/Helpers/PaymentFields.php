@@ -231,7 +231,7 @@ class SystemSettings
     {
         try {
             Database::getConnection()
-                ->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES (?, ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+                ->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES (?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value")
                 ->execute([$key, $value]);
         } catch (Throwable $e) {
             // Older database without the table: setting simply does not persist.

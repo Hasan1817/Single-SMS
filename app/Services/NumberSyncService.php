@@ -34,7 +34,7 @@ class NumberSyncService
             if (!is_array($list) || $list === []) {
                 break;
             }
-            $stmt = $pdo->prepare("INSERT IGNORE INTO numbers (provider_id, country_id, operator_id, phone_number, local_number, status) VALUES (?, ?, ?, ?, ?, 'available')");
+            $stmt = $pdo->prepare("INSERT OR IGNORE INTO numbers (provider_id, country_id, operator_id, phone_number, local_number, status) VALUES (?, ?, ?, ?, ?, 'available')");
             foreach ($list as $item) {
                 $raw = is_array($item) ? (string)($item['number'] ?? $item['phone_number'] ?? $item['msisdn'] ?? '') : (string)$item;
                 $raw = preg_replace('/[^0-9+]/', '', trim($raw));

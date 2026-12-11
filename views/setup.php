@@ -29,38 +29,18 @@ $old = static fn(string $key, string $fallback = ''): string => Security::e((str
       <p style="text-align:center;line-height:2;">
         <a href="<?= app_url('/' . $result['admin_path']) ?>">Super Admin Login</a><br>
         <a href="<?= app_url('/agent/login') ?>">Agent Login</a><br>
-        <a href="<?= app_url('/login') ?>">User Login (Login Key)</a>
+        <a href="<?= app_url('/login') ?>">User Login</a>
       </p>
-      <p class="auth-note">Setup is now locked. Your settings were saved in the .env file.</p>
+      <p class="auth-note">Setup is now locked. The database was created automatically — there is nothing else to configure.</p>
     <?php else: ?>
       <?php if ($result !== null && empty($result['ok'])): ?>
         <div class="alert-err" role="alert"><span><?= Security::e($result['message']) ?></span></div>
       <?php endif; ?>
-      <div class="alert-info" role="status"><span>Set your own database name below. The database will be created automatically if it does not exist, and all tables will be imported for you.</span></div>
+      <div class="alert-info" role="status"><span>No database setup is needed — the database is created automatically by the system. Just create your Super Admin account below.</span></div>
 
       <form method="POST" autocomplete="off">
         <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
 
-        <div class="form-group">
-          <label for="db_host">Database Host</label>
-          <input type="text" id="db_host" name="db_host" value="<?= $old('db_host', '127.0.0.1') ?>" required>
-        </div>
-        <div class="form-group">
-          <label for="db_port">Database Port</label>
-          <input type="text" id="db_port" name="db_port" value="<?= $old('db_port', '3306') ?>" required>
-        </div>
-        <div class="form-group">
-          <label for="db_name">Database Name (set your own)</label>
-          <input type="text" id="db_name" name="db_name" value="<?= $old('db_name') ?>" placeholder="e.g. sms_monster" required>
-        </div>
-        <div class="form-group">
-          <label for="db_user">Database Username</label>
-          <input type="text" id="db_user" name="db_user" value="<?= $old('db_user', 'root') ?>" required>
-        </div>
-        <div class="form-group">
-          <label for="db_pass">Database Password</label>
-          <input type="password" id="db_pass" name="db_pass" placeholder="Leave empty if your local MySQL has no password">
-        </div>
         <div class="form-group">
           <label for="app_env">Where will this run?</label>
           <select id="app_env" name="app_env">

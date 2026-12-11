@@ -14,7 +14,7 @@ try {
     $pdo->query("SELECT 1 FROM cli_ranges LIMIT 1");
 } catch (Throwable $e) {
     $tableReady = false;
-    $err = 'CLI Ranges table is missing. Please re-import database/database.sql once (your data will be kept).';
+    $err = 'CLI Ranges are not available yet.';
 }
 
 if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -75,7 +75,7 @@ if ($tableReady) {
     $countries = $pdo->query("SELECT id, name, calling_code FROM countries WHERE status = 'active' ORDER BY name ASC")->fetchAll();
     $ranges = $pdo->query("
         SELECT r.*, c.name AS country_name,
-          (SELECT COUNT(*) FROM numbers n WHERE REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE CONCAT(r.prefix, '%')) AS numbers_count,
+          (SELECT COUNT(*) FROM numbers n WHERE REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%') AS numbers_count,
           (SELECT COUNT(*) FROM billing_events b WHERE b.cli_range_id = r.id) AS billed_sms
         FROM cli_ranges r
         JOIN countries c ON c.id = r.country_id

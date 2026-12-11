@@ -3,9 +3,28 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/env.php';
 
+/**
+ * SQLite database — no separate database setup, ever.
+ *
+ * The database is a single file (storage/database.sqlite) that the
+ * system creates by itself on first start, together with all tables
+ * from database/database.sql. There is no database server, name,
+ * username or password to configure. Backing up = copying that one
+ * file. The storage/ folder must be writable by the web server and
+ * is blocked from direct web access by .htaccess.
+ */
 class Database
 {
+    /** Bump when database/database.sql gains tables/columns. */
+    private const SCHEMA_VERSION = 1;
+
     private static ?PDO $instance = null;
+    private static int $txDepth = 0;
+
+    public static function dbPath(): string
+    {
+        return dirname(__DIR__) . '/storage/database.sqlite';
+    }
 
     public static function getConnection(): PDO
     {
@@ -15,33 +34,189 @@ class Database
                 return self::$instance;
             } catch (PDOException $e) {
                 self::$instance = null;
+                self::$txDepth = 0;
             }
         }
 
-        $host = sms_env('DB_HOST', '127.0.0.1');
-        $port = sms_env('DB_PORT', '3306');
-        $db   = sms_env('DB_DATABASE', 'sms_monster');
-        $user = sms_env('DB_USERNAME', 'root');
-        $pass = sms_env('DB_PASSWORD', '');
-        $charset = 'utf8mb4';
-
-        $dsn = "mysql:host={$host};port={$port};dbname={$db};charset={$charset}";
-        $options = [
-            PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-            PDO::ATTR_EMULATE_PREPARES   => false,
-        ];
-
-        try {
-            self::$instance = new PDO($dsn, $user, $pass, $options);
-            self::$instance->exec("SET time_zone = '+00:00'");
-        } catch (PDOException $e) {
-            // Never leak credentials or DSN details to the client.
-            error_log('Database connection failed: ' . $e->getMessage());
-            http_response_code(500);
-            exit('Database connection failed. Please contact the administrator.');
+        $dir = dirname(self::dbPath());
+        if (!is_dir($dir)) {
+            @mkdir($dir, 0775, true);
         }
 
+        try {
+            $pdo = new PDO('sqlite:' . self::dbPath(), null, null, [
+                PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+            ]);
+            // WAL lets readers and one writer work at the same time;
+            // busy_timeout makes a second writer wait instead of erroring.
+            $pdo->exec('PRAGMA journal_mode = WAL');
+            $pdo->exec('PRAGMA foreign_keys = ON');
+            $pdo->exec('PRAGMA busy_timeout = 5000');
+            $pdo->exec('PRAGMA synchronous = NORMAL');
+            self::ensureSchema($pdo);
+        } catch (Throwable $e) {
+            // Never leak file paths or internals to the client.
+            error_log('Database setup failed: ' . $e->getMessage());
+            http_response_code(500);
+            exit('Database setup failed. Please make sure the storage folder is writable, then reload.');
+        }
+
+        self::$instance = $pdo;
         return self::$instance;
+    }
+
+    /**
+     * Create the tables on first start and add any columns that a newer
+     * version of the system needs. Runs only when the schema version
+     * stored inside the database file is behind; data is always kept.
+     */
+    private static function ensureSchema(PDO $pdo): void
+    {
+        $version = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
+        if ($version >= self::SCHEMA_VERSION) {
+            return;
+        }
+
+        $sql = file_get_contents(dirname(__DIR__) . '/database/database.sql');
+        if ($sql === false) {
+            throw new RuntimeException('Database schema file not found.');
+        }
+        // Every statement is IF NOT EXISTS / INSERT OR IGNORE, so this is
+        // safe on a brand-new file and on an existing database alike.
+        $pdo->exec($sql);
+        self::ensureColumns($pdo);
+        $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
+    }
+
+    /** Columns added after a table first shipped (older database files). */
+    private static function ensureColumns(PDO $pdo): void
+    {
+        $wanted = [
+            'admins' => [
+                'theme_preference' => "TEXT NOT NULL DEFAULT 'light'",
+            ],
+            'agents' => [
+                'theme_preference' => "TEXT NOT NULL DEFAULT 'light'",
+                'min_user_withdrawal' => 'NUMERIC NOT NULL DEFAULT 0',
+            ],
+            'users' => [
+                'username' => 'TEXT NULL DEFAULT NULL',
+                'password_hash' => 'TEXT NULL DEFAULT NULL',
+                'login_key_fingerprint' => 'TEXT NULL DEFAULT NULL',
+                'theme_preference' => "TEXT NOT NULL DEFAULT 'light'",
+            ],
+            'providers' => [
+                'website' => 'TEXT NULL DEFAULT NULL',
+                'contact_email' => 'TEXT NULL DEFAULT NULL',
+                'integration_type' => "TEXT NOT NULL DEFAULT 'REST_API'",
+                'connection_status' => "TEXT NOT NULL DEFAULT 'unknown'",
+            ],
+            'provider_credentials' => [
+                'username' => 'TEXT NULL DEFAULT NULL',
+                'system_id' => 'TEXT NULL DEFAULT NULL',
+                'password_encrypted' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'countries' => [
+                'national_format' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'numbers' => [
+                'cli_range_id' => 'INTEGER NULL DEFAULT NULL',
+            ],
+            'number_upload_batches' => [
+                'cli_range_id' => 'INTEGER NULL DEFAULT NULL',
+            ],
+            'billing_events' => [
+                'cli_range_id' => 'INTEGER NULL DEFAULT NULL',
+                'currency_symbol' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'payment_methods' => [
+                'method_type' => "TEXT NOT NULL DEFAULT 'other'",
+                'fields' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'user_payment_accounts' => [
+                'payment_details' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'payment_requests' => [
+                'payment_details' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'agent_payment_requests' => [
+                'payment_details' => 'TEXT NULL DEFAULT NULL',
+            ],
+        ];
+        foreach ($wanted as $table => $columns) {
+            foreach ($columns as $column => $definition) {
+                if (!self::columnExists($pdo, $table, $column)) {
+                    $pdo->exec("ALTER TABLE \"{$table}\" ADD COLUMN \"{$column}\" {$definition}");
+                }
+            }
+        }
+        // Unique indexes for columns that may have been added later.
+        foreach ([
+            'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username ON users (username)',
+            'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_login_fingerprint ON users (login_key_fingerprint)',
+        ] as $indexSql) {
+            try {
+                $pdo->exec($indexSql);
+            } catch (Throwable $e) {
+                // Duplicate values from an older file: login still works
+                // without the index; never block startup over it.
+            }
+        }
+    }
+
+    public static function columnExists(PDO $pdo, string $table, string $column): bool
+    {
+        $rows = $pdo->query('PRAGMA table_info("' . str_replace('"', '', $table) . '")')->fetchAll();
+        foreach ($rows as $row) {
+            if (($row['name'] ?? '') === $column) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Write transaction. BEGIN IMMEDIATE takes SQLite's writer lock up
+     * front, so two users claiming numbers at the same moment are
+     * serialized and can never receive the same number (this replaces
+     * MySQL's SELECT ... FOR UPDATE). Nesting is depth-counted: only
+     * the outermost commit/rollback touches the database.
+     */
+    public static function beginImmediate(PDO $pdo): void
+    {
+        if (self::$txDepth === 0) {
+            $pdo->exec('BEGIN IMMEDIATE');
+        }
+        self::$txDepth++;
+    }
+
+    public static function commitTx(PDO $pdo): void
+    {
+        if (self::$txDepth <= 0) {
+            return;
+        }
+        self::$txDepth--;
+        if (self::$txDepth === 0) {
+            $pdo->exec('COMMIT');
+        }
+    }
+
+    public static function rollBackTx(PDO $pdo): void
+    {
+        if (self::$txDepth <= 0) {
+            return;
+        }
+        self::$txDepth = 0;
+        try {
+            $pdo->exec('ROLLBACK');
+        } catch (Throwable $e) {
+            // Already rolled back by SQLite itself; nothing to do.
+        }
+    }
+
+    public static function inTx(): bool
+    {
+        return self::$txDepth > 0;
     }
 }

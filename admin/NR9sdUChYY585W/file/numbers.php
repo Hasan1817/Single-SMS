@@ -43,7 +43,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         if (!$op) {
             $err = 'Invalid operator selected.';
         } elseif (!$range) {
-            $err = 'Invalid CLI Range selected (or CLI Ranges are not set up yet — re-import database/database.sql).';
+            $err = 'Invalid CLI Range selected.';
         } elseif ((int)$range['country_id'] !== (int)$op['country_id']) {
             $err = 'The CLI Range country does not match the operator country.';
         } else {
@@ -63,13 +63,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
             try {
                 $insertStmt = $pdo->prepare("
-                    INSERT IGNORE INTO numbers (provider_id, country_id, operator_id, batch_id, cli_range_id, phone_number, local_number, status)
+                    INSERT OR IGNORE INTO numbers (provider_id, country_id, operator_id, batch_id, cli_range_id, phone_number, local_number, status)
                     VALUES (?, ?, ?, ?, ?, ?, ?, 'available')
                 ");
                 $hasRangeCol = true;
             } catch (Throwable $e) {
                 $insertStmt = $pdo->prepare("
-                    INSERT IGNORE INTO numbers (provider_id, country_id, operator_id, batch_id, phone_number, local_number, status)
+                    INSERT OR IGNORE INTO numbers (provider_id, country_id, operator_id, batch_id, phone_number, local_number, status)
                     VALUES (?, ?, ?, ?, ?, ?, 'available')
                 ");
                 $hasRangeCol = false;

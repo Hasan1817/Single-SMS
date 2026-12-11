@@ -8,18 +8,11 @@ class SmsBillingService
         $pdo = Database::getConnection();
 
         try {
-            $pdo->beginTransaction();
+            Database::beginImmediate($pdo);
 
-            // CLI Range columns exist only after database.sql is re-imported.
-            $hasRangeCols = false;
-            try {
-                $hasRangeCols = (bool)$pdo->query(
-                    "SELECT COUNT(*) FROM information_schema.COLUMNS
-                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'billing_events' AND COLUMN_NAME = 'cli_range_id'"
-                )->fetchColumn();
-            } catch (Throwable $e) {
-                $hasRangeCols = false;
-            }
+            // CLI Range columns are part of the schema; the check keeps
+            // billing working even on a very old database file.
+            $hasRangeCols = Database::columnExists($pdo, 'billing_events', 'cli_range_id');
             $numberRangeSelect = $hasRangeCols ? ", n.cli_range_id AS number_range_id" : ", NULL AS number_range_id";
 
             // SMS এবং সংশ্লিষ্ট রেট লোড করা
@@ -33,13 +26,12 @@ class SmsBillingService
                 JOIN numbers n ON n.id = s.number_id
                 WHERE s.id = ? AND s.attribution_status = 'matched'
                 LIMIT 1
-                FOR UPDATE
             ");
             $stmt->execute([$smsMessageId]);
             $row = $stmt->fetch();
 
             if (!$row || (int)$row['is_billed'] === 1) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return false;
             }
 
@@ -75,7 +67,7 @@ class SmsBillingService
                         $rStmt = $pdo->prepare("
                             SELECT id, agent_rate, currency_symbol
                             FROM cli_ranges
-                            WHERE status = 'active' AND ? LIKE CONCAT(prefix, '%')
+                            WHERE status = 'active' AND ? LIKE prefix || '%'
                             ORDER BY (country_id = ?) DESC, LENGTH(prefix) DESC
                             LIMIT 1
                         ");
@@ -148,19 +140,19 @@ class SmsBillingService
             $pdo->prepare("
                 INSERT INTO user_balances (user_id, total_earned, available_balance)
                 VALUES (?, ?, ?)
-                ON DUPLICATE KEY UPDATE
-                  total_earned = total_earned + VALUES(total_earned),
-                  available_balance = available_balance + VALUES(available_balance)
+                ON CONFLICT(user_id) DO UPDATE SET
+                  total_earned = total_earned + excluded.total_earned,
+                  available_balance = available_balance + excluded.available_balance
             ")->execute([$row['user_id'], $userRate, $userRate]);
 
             // ৪. SMS-কে Billed মার্ক করা
             $pdo->prepare("UPDATE sms_messages SET is_billed = 1 WHERE id = ?")->execute([$row['id']]);
 
-            $pdo->commit();
+            Database::commitTx($pdo);
             return true;
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+            if (Database::inTx()) {
+                Database::rollBackTx($pdo);
             }
             return false;
         }

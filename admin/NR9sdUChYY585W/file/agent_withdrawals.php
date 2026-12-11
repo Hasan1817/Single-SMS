@@ -11,7 +11,7 @@ try {
     $pdo->query("SELECT 1 FROM agent_payment_requests LIMIT 1");
 } catch (Throwable $e) {
     $tableReady = false;
-    $err = 'Agent withdrawals table is missing. Please re-import database/database.sql once (your data will be kept).';
+    $err = 'Agent withdrawals are not available yet.';
 }
 
 if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -32,17 +32,17 @@ if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $err = 'Please enter the transaction reference for the approved withdrawal.';
             } else {
                 try {
-                    $pdo->beginTransaction();
-                    $pdo->prepare("UPDATE agent_payment_requests SET status = 'approved', transaction_reference = ?, processed_at = NOW() WHERE id = ?")
+                    Database::beginImmediate($pdo);
+                    $pdo->prepare("UPDATE agent_payment_requests SET status = 'approved', transaction_reference = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?")
                         ->execute([$txRef, $reqId]);
                     $pdo->prepare("INSERT INTO financial_ledger (account_type, account_id, entry_type, amount, reference_type, reference_id, description) VALUES ('agent', ?, 'debit', ?, 'agent_withdrawal', ?, ?)")
                         ->execute([(int)$req['agent_id'], (float)$req['amount'], $reqId, "Agent withdrawal #{$reqId} paid. Ref: {$txRef}"]);
                     $pdo->prepare("INSERT INTO notifications (recipient_role, recipient_id, title, message) VALUES ('agent', ?, 'Withdrawal Approved', ?)")
                         ->execute([(int)$req['agent_id'], "Your withdrawal of {$req['currency_symbol']}" . number_format((float)$req['amount'], 4) . " has been approved. Ref: {$txRef}"]);
-                    $pdo->commit();
+                    Database::commitTx($pdo);
                     $msg = "Withdrawal #{$reqId} approved.";
                 } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) { $pdo->rollBack(); }
+                    if (Database::inTx()) { Database::rollBackTx($pdo); }
                     $err = 'Could not approve the withdrawal. Please try again.';
                 }
             }
@@ -52,15 +52,15 @@ if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 $err = 'Please enter a rejection reason.';
             } else {
                 try {
-                    $pdo->beginTransaction();
-                    $pdo->prepare("UPDATE agent_payment_requests SET status = 'rejected', rejection_reason = ?, processed_at = NOW() WHERE id = ?")
+                    Database::beginImmediate($pdo);
+                    $pdo->prepare("UPDATE agent_payment_requests SET status = 'rejected', rejection_reason = ?, processed_at = CURRENT_TIMESTAMP WHERE id = ?")
                         ->execute([$reason, $reqId]);
                     $pdo->prepare("INSERT INTO notifications (recipient_role, recipient_id, title, message) VALUES ('agent', ?, 'Withdrawal Rejected', ?)")
                         ->execute([(int)$req['agent_id'], "Your withdrawal request was rejected. Reason: {$reason}"]);
-                    $pdo->commit();
+                    Database::commitTx($pdo);
                     $msg = "Withdrawal #{$reqId} rejected.";
                 } catch (Throwable $e) {
-                    if ($pdo->inTransaction()) { $pdo->rollBack(); }
+                    if (Database::inTx()) { Database::rollBackTx($pdo); }
                     $err = 'Could not reject the withdrawal. Please try again.';
                 }
             }

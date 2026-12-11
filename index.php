@@ -14,10 +14,11 @@ require_once __DIR__ . '/app/Services/InvoicePdfService.php';
 require_once __DIR__ . '/app/Controllers/AuthController.php';
 require_once __DIR__ . '/app/Controllers/SetupController.php';
 
-// ===== FIRST-RUN SETUP (only while no .env exists) =====
-// Lets the owner set the database name himself in the browser; creates the
-// database, imports database/database.sql, creates the first Super Admin
-// and writes .env. Locked automatically once .env exists.
+// ===== FIRST-RUN SETUP =====
+// The SQLite database creates itself (storage/database.sqlite, tables
+// included) — there is no database setup. This page only creates the
+// first Super Admin and writes .env, and locks automatically once both
+// exist.
 if (!SetupController::isInstalled()) {
     $setupResult = null;
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -219,7 +220,7 @@ if (str_starts_with($route, 'api/')) {
                 SELECT r.id, r.name, r.prefix,
                   (SELECT COUNT(*) FROM numbers n
                    WHERE n.country_id = r.country_id AND n.status = 'available'
-                     AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE CONCAT(r.prefix, '%')))) AS available_count
+                     AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%'))) AS available_count
                 FROM cli_ranges r
                 WHERE r.country_id = ? AND r.status = 'active'
                 ORDER BY r.name ASC

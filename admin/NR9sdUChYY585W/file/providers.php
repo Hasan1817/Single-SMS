@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
             $err = 'Provider Name, API URL' . ($action === 'add_provider' ? ' and API Key are' : ' is') . ' required.';
         } else {
             try {
-                $pdo->beginTransaction();
+                Database::beginImmediate($pdo);
                 if ($action === 'add_provider') {
                     $pdo->prepare("INSERT INTO providers (name, company_name, website, contact_email, api_base_url, integration_type, status) VALUES (?, ?, ?, ?, ?, ?, 'active')")
                         ->execute([$name, trim($_POST['company_name'] ?? ''), trim($_POST['website'] ?? ''), trim($_POST['contact_email'] ?? ''), $url, $type]);
@@ -45,9 +45,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                     }
                     $msg = "Provider #{$pid} updated.";
                 }
-                $pdo->commit();
+                Database::commitTx($pdo);
             } catch (Throwable $e) {
-                if ($pdo->inTransaction()) { $pdo->rollBack(); }
+                if (Database::inTx()) { Database::rollBackTx($pdo); }
                 $err = 'Failed to save provider.';
             }
         }

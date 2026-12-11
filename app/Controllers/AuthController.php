@@ -38,7 +38,7 @@ class AuthController
             $stmt = $pdo->prepare("
                 SELECT COUNT(*) FROM login_attempts
                 WHERE ip_address = ? AND identifier = ? AND identifier_type = ? AND success = 0
-                  AND attempted_at >= DATE_SUB(NOW(), INTERVAL ? MINUTE)
+                  AND attempted_at >= datetime('now', '-' || ? || ' minutes')
             ");
             $stmt->execute([self::clientIp(), $identifier, $type, self::LOCK_MINUTES]);
             $failures = (int)$stmt->fetchColumn();
@@ -182,7 +182,7 @@ class AuthController
         $_SESSION['auth_name'] = $user['name'];
         self::loadTheme($pdo, 'users', (int)$user['id']);
 
-        $pdo->prepare("UPDATE users SET last_login_at = NOW() WHERE id = ?")->execute([$user['id']]);
+        $pdo->prepare("UPDATE users SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$user['id']]);
         self::logAudit('user', (int)$user['id'], 'user_login');
     }
 
@@ -212,7 +212,7 @@ class AuthController
             $_SESSION['auth_name'] = $agent['name'];
             self::loadTheme($pdo, 'agents', (int)$agent['id']);
 
-            $pdo->prepare("UPDATE agents SET last_login_at = NOW() WHERE id = ?")->execute([$agent['id']]);
+            $pdo->prepare("UPDATE agents SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$agent['id']]);
             self::logAudit('agent', (int)$agent['id'], 'agent_login');
             return ['ok' => true, 'redirect' => app_url('/agent/dashboard')];
         }
@@ -247,7 +247,7 @@ class AuthController
             $_SESSION['auth_name'] = $admin['name'];
             self::loadTheme($pdo, 'admins', (int)$admin['id']);
 
-            $pdo->prepare("UPDATE admins SET last_login_at = NOW() WHERE id = ?")->execute([$admin['id']]);
+            $pdo->prepare("UPDATE admins SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$admin['id']]);
             self::logAudit('admin', (int)$admin['id'], 'admin_login');
             return ['ok' => true, 'redirect' => app_url('/' . ADMIN_SECRET_PATH . '/dashboard')];
         }

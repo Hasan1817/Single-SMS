@@ -10,7 +10,7 @@ try {
     $pdo->query("SELECT method_type, fields FROM payment_methods LIMIT 1");
 } catch (Throwable $e) {
     $hasNewCols = false;
-    $err = 'Payment method features are not available yet. Please re-import database/database.sql once.';
+    $err = 'Payment method features are not available yet.';
 }
 
 if ($hasNewCols && $_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'] ?? '')) {

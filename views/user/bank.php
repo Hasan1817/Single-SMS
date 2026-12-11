@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
     if ($action === 'send_otp') {
         $otp = (string)random_int(100000, 999999);
-        $pdo->prepare("INSERT INTO email_otps (user_id, email, otp_hash, purpose, expires_at) VALUES (?, ?, ?, 'bank_update', DATE_ADD(NOW(), INTERVAL 10 MINUTE))")
+        $pdo->prepare("INSERT INTO email_otps (user_id, email, otp_hash, purpose, expires_at) VALUES (?, ?, ?, 'bank_update', datetime('now', '+10 minutes'))")
             ->execute([$uid, $userEmail, password_hash($otp, PASSWORD_BCRYPT)]);
         @mail($userEmail, 'SMS MONSTER Bank Verification OTP', "Your verification OTP is: {$otp} (Valid 10 minutes)");
         $msg = "Verification OTP sent to {$userEmail}.";
@@ -27,7 +27,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         $otpCode  = trim($_POST['email_otp'] ?? '');
         $accId    = (int)($_POST['payment_account_id'] ?? 0);
 
-        $oStmt = $pdo->prepare("SELECT id, otp_hash FROM email_otps WHERE user_id=? AND purpose='bank_update' AND used_at IS NULL AND expires_at > NOW() ORDER BY id DESC LIMIT 1");
+        $oStmt = $pdo->prepare("SELECT id, otp_hash FROM email_otps WHERE user_id=? AND purpose='bank_update' AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP ORDER BY id DESC LIMIT 1");
         $oStmt->execute([$uid]);
         $otpRow = $oStmt->fetch();
 
@@ -46,7 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         } else {
             $details = $collected['summary'];
             $detailsJson = json_encode($collected['values'], JSON_UNESCAPED_UNICODE);
-            $pdo->prepare("UPDATE email_otps SET used_at = NOW() WHERE id = ?")->execute([$otpRow['id']]);
+            $pdo->prepare("UPDATE email_otps SET used_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$otpRow['id']]);
             try {
                 if ($action === 'edit_bank' && $accId > 0) {
                     $pdo->prepare("UPDATE user_payment_accounts SET payment_method_id=?, account_details=?, payment_details=?, is_verified=1 WHERE id=? AND user_id=?")
@@ -87,19 +87,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         }
 
         try {
-            $pdo->beginTransaction();
-            $b = $pdo->prepare("SELECT available_balance FROM user_balances WHERE user_id = ? FOR UPDATE");
+            Database::beginImmediate($pdo);
+            $b = $pdo->prepare("SELECT available_balance FROM user_balances WHERE user_id = ?");
             $b->execute([$uid]);
             $avail = (float)$b->fetchColumn();
 
             if ($amount <= 0 || $amount > $avail) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 $err = 'Insufficient available balance.';
             } elseif ($minUserWithdrawal > 0 && $amount < $minUserWithdrawal) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 $err = 'Minimum withdrawal amount set by your Agent is $' . number_format($minUserWithdrawal, 4) . '. You cannot withdraw below this amount.';
             } else {
-                $smsCount = (int)$pdo->query("SELECT COUNT(*) FROM billing_events WHERE user_id = {$uid} AND MONTH(billed_at)=MONTH(CURDATE()) AND YEAR(billed_at)=YEAR(CURDATE())")->fetchColumn();
+                $smsCount = (int)$pdo->query("SELECT COUNT(*) FROM billing_events WHERE user_id = {$uid} AND strftime('%Y-%m', billed_at) = strftime('%Y-%m', 'now')")->fetchColumn();
                 $period = gmdate('F Y');
                 // Snapshot the account's payment details onto the request.
                 $detailsJson = null;
@@ -119,11 +119,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                     $pdo->prepare("INSERT INTO payment_requests (user_id, agent_id, payment_account_id, billing_period, total_sms, amount, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')")
                         ->execute([$uid, $agentId, $accId, $period, $smsCount, $amount]);
                 }
-                $pdo->commit();
+                Database::commitTx($pdo);
                 $msg = 'Payment request submitted to your Agent.';
             }
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) $pdo->rollBack();
+            if (Database::inTx()) Database::rollBackTx($pdo);
             $err = 'Could not submit payment request.';
         }
     }
@@ -131,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
 $bs = $pdo->prepare("SELECT * FROM user_balances WHERE user_id = ?"); $bs->execute([$uid]);
 $bal = $bs->fetch() ?: ['available_balance'=>0,'pending_withdrawal'=>0,'total_paid'=>0];
-$ms = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(user_rate),0) AS earn FROM billing_events WHERE user_id = ? AND MONTH(billed_at)=MONTH(CURDATE()) AND YEAR(billed_at)=YEAR(CURDATE())"); $ms->execute([$uid]);
+$ms = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM(user_rate),0) AS earn FROM billing_events WHERE user_id = ? AND strftime('%Y-%m', billed_at) = strftime('%Y-%m', 'now')"); $ms->execute([$uid]);
 $monthStats = $ms->fetch();
 
 // Earnings broken down by currency (CLI Ranges may pay in different currencies).

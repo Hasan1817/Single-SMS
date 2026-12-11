@@ -35,7 +35,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                 $keyHash  = password_hash($plainKey, PASSWORD_BCRYPT);
                 $keyEnc   = Security::encrypt($plainKey);
 
-                $pdo->beginTransaction();
+                Database::beginImmediate($pdo);
                 $stmt = $pdo->prepare("
                     INSERT INTO users (agent_id, name, email, username, password_hash, telegram_username, whatsapp_number, login_key_hash, login_key_encrypted, login_key_fingerprint, otp_rate, status)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')
@@ -46,11 +46,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                 $pdo->prepare("INSERT INTO user_balances (user_id) VALUES (?)")->execute([$uid]);
                 $pdo->prepare("INSERT INTO rate_versions (entity_type, entity_id, user_rate, changed_by_role, changed_by_id) VALUES ('user', ?, ?, 'agent', ?)")
                     ->execute([$uid, $rate, $agentId]);
-                $pdo->commit();
+                Database::commitTx($pdo);
 
                 $msg = "User '{$name}' created! Username: {$username} — Password: {$pass} (share these with the user; they log in with them).";
             } catch (Throwable $e) {
-                if ($pdo->inTransaction()) $pdo->rollBack();
+                if (Database::inTx()) Database::rollBackTx($pdo);
                 $err = 'Username or Email already exists, or failed to create user.';
             }
         }
@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         $upd->execute([password_hash($newKey, PASSWORD_BCRYPT), Security::encrypt($newKey), Security::loginKeyFingerprint($newKey), $uid, $agentId]);
         if ($upd->rowCount() > 0) {
             if ($action === 'approve_reset_request') {
-                try { $pdo->prepare("UPDATE key_reset_requests SET status='completed', processed_by_agent_id=?, processed_at=NOW() WHERE user_id=? AND status='pending'")->execute([$agentId, $uid]); } catch (Throwable $e) {}
+                try { $pdo->prepare("UPDATE key_reset_requests SET status='completed', processed_by_agent_id=?, processed_at=CURRENT_TIMESTAMP WHERE user_id=? AND status='pending'")->execute([$agentId, $uid]); } catch (Throwable $e) {}
                 try { $pdo->prepare("INSERT INTO notifications (recipient_role, recipient_id, title, message) VALUES ('user', ?, 'Login Key Reset', 'Your Login Key was reset by your Agent. Please collect the new key from your Agent.')")->execute([$uid]); } catch (Throwable $e) {}
             }
             $msg = "New Login Key for User #{$uid}: {$newKey}";
@@ -131,7 +131,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                 $msg = "User #{$uid} deleted. The account can no longer log in.";
             }
         } catch (Throwable $e) {
-            $err = 'Delete is not available yet. Please ask the Super Admin to re-import database/database.sql once.';
+            $err = 'Delete is not available yet.';
         }
     }
 }

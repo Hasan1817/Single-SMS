@@ -13,7 +13,7 @@ try {
     $pdo->query("SELECT 1 FROM agent_payment_accounts LIMIT 1");
 } catch (Throwable $e) {
     $tableReady = false;
-    $err = 'Withdrawals are not available yet. Please ask the Super Admin to re-import database/database.sql once.';
+    $err = 'Withdrawals are not available yet.';
 }
 
 $methods = [];

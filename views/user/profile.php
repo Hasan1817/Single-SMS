@@ -16,7 +16,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
             $row->execute([$uid]);
             $hash = $row->fetchColumn();
         } catch (Throwable $e) {
-            $msg = 'Password change is not available yet. Please ask the Super Admin to re-import database/database.sql once.';
+            $msg = 'Password change is not available yet.';
             $hash = null;
         }
         if (!empty($msg)) {

@@ -2,6 +2,10 @@
 .env
 
 # Runtime storage (keep the folders, ignore their contents)
+# The SQLite database file (auto-created) must never be committed.
+storage/*.sqlite
+storage/*.sqlite-wal
+storage/*.sqlite-shm
 storage/logs/*
 storage/uploads/*
 storage/invoices/*

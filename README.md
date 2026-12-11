@@ -1,10 +1,12 @@
 # SMS MONSTER (Single-SMS)
 
-Multi-provider IPRN / SMS receiving platform. PHP 8.2+ / MySQL 8+ (MariaDB compatible).
+Multi-provider IPRN / SMS receiving platform. PHP 8.2+ with the `pdo_sqlite`
+extension. **The database is SQLite and sets itself up automatically** — no
+database server, name, username, password or manual import, ever.
 Mobile-first UI with white background by default (dark navy optional per account), Bootstrap 5.3 vendored locally (no CDN).
 
 Roles: Super Admin (secret admin path), Agent (email + password, own users only),
-User (Login Key only). 24-hour number reservation, real-time OTP via SSE with
+User (Username/Email + Password; old Login Key still works). 24-hour number reservation, real-time OTP via SSE with
 polling fallback, one billing per SMS with immutable ledger, provider REST API
 sync (server-side token header), masked Global Terminal, payout -> approval ->
 PDF invoice flow.
@@ -15,54 +17,40 @@ The project works both at a domain root and in a subfolder of the web root
 (for example `http://127.0.0.1/SMS1/` on a localhost setup) — URLs and assets
 adjust automatically.
 
-### Easy way: first-run setup page (recommended)
+### First-run setup page (the only setup there is)
 
-1. Copy the project files to your web root (or a subfolder of it).
-2. Open the site in your browser. While no `.env` file exists, a setup page
-   appears where you set the database name yourself (plus host, username and
-   password). The database is created automatically if it does not exist,
-   all tables are imported, the first Super Admin is created, and `.env` is
-   written for you. After that, setup is locked automatically.
-   (The project folder and `storage/` must be writable by the web server so
-   setup can write `.env` and the app can write logs/uploads.)
-
-### Manual way
-
-1. Copy the project to your web root. Point the document root at the project root
-   (the included `.htaccess` provides clean URLs and blocks web access to
-   `config/`, `app/`, `storage/`, `cron/`, `database/`, and `.env`).
-2. Create an empty MySQL database (utf8mb4), then import the **one** database
-   file:
-   - `database/database.sql` — this single file creates all 31 tables and
-     adds the 5 standard payment methods. There are no other database files
-     to import.
-3. Copy `.env.example` to `.env` and fill in real values:
-   - `APP_ENV=production` on the live server
-   - `APP_ENC_KEY` — random 32-character string (encrypts stored API/login keys)
-   - `ADMIN_SECRET_PATH` — e.g. `admin/<random-string>`; the folder on disk under
-     `admin/` must match the last segment of this value
-   - `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD`
-   - `WEBHOOK_SECRET` — shared secret for `POST /webhook/provider`
-     (header `X-Webhook-Secret`); leave the provider to send it server-to-server
-4. Create the first Super Admin manually. There is no default password.
-   Generate a bcrypt hash locally with your own strong password, for example:
-   `php -r "echo password_hash('YOUR_STRONG_PASSWORD', PASSWORD_BCRYPT), PHP_EOL;"`
-   Then run this SQL once (replace the email and the hash with yours):
-   ```sql
-   INSERT INTO admins (name, email, password_hash, status)
-   VALUES ('Super Admin', 'admin@example.com', '<bcrypt-hash>', 'active');
-   ```
-   Never commit the real password or hash to Git.
-5. Log in to the admin panel at `/<ADMIN_SECRET_PATH>` and add providers,
+1. Copy the project files to your web root (or a subfolder of it). The
+   project folder and its `storage/` folder must be writable by the web
+   server.
+2. Open the site in your browser. The database file
+   (`storage/database.sqlite`, all 31 tables and the 5 standard payment
+   methods included) is **created automatically** — there is no database
+   name, host, username, password or import step. The setup page only asks
+   for the first Super Admin account, then writes `.env` for you (encryption
+   key, secret admin path, webhook secret). After that, setup is locked
+   automatically. There is no default admin password.
+3. Log in to the admin panel at `/<ADMIN_SECRET_PATH>` and add providers,
    countries, operators, and numbers. Provider API keys are stored encrypted.
+
+Notes:
+
+- The included `.htaccess` provides clean URLs and blocks web access to
+  `config/`, `app/`, `storage/` (including the `.sqlite` database file),
+  `cron/`, `database/`, and `.env`.
+- **Backup = copy one file:** `storage/database.sqlite` (plus `.env`).
+  Keep both somewhere safe and never commit them to Git.
+- Coming from the old MySQL version? Your old `.env` still works (its
+  `DB_*` lines are simply ignored), but the SQLite database starts empty —
+  old MySQL data does not carry over. The setup page will appear once so
+  you can create the Super Admin in the new database.
 
 ## Upgrading an existing install
 
-Import the same single file again: `database/database.sql`. It is safe to run
-more than once — it adds any missing tables, columns and indexes (guarded by
-information_schema checks), keeps all existing data, and never duplicates the
-payment methods. Fresh and upgraded installs end with the same schema.
-Back up your database before upgrading, as with any database change.
+Just replace the code files (keep `.env` and `storage/`). On the next page
+load the system adds any missing tables/columns to the SQLite file by
+itself and keeps all existing data. There is nothing to import.
+Back up `storage/database.sqlite` before upgrading, as with any database
+change.
 
 ## Numbers: CLI Range stock, one-time use
 
@@ -159,8 +147,7 @@ by default. Each user can click the **White/Dark** button in the dashboard
 header to switch to the original dark navy background (or back). The choice
 is saved to that user's own account (`theme_preference` column) and in a
 cookie, so it stays on the next login and on other devices. Existing installs
-only need to re-import `database/database.sql` once to add the column —
-no data is lost.
+the column is added automatically on the next page load — no data is lost.
 
 ## Cron jobs (CLI only)
 
@@ -179,12 +166,10 @@ All cron scripts refuse web access (403) and log to `storage/logs/`.
 
 ## Local development / testing
 
-- Import `database/database.sql` into a local throwaway database, then create
-  your own local test accounts manually (same SQL as the first Super Admin
-  above). No test seed or demo data is shipped.
-- Run locally with `php -S 127.0.0.1:8080 index.php` after creating a local
-  `.env` (using `index.php` as the router matches the clean-URL behaviour of
-  the included `.htaccess`).
+- Just open the site: the SQLite database creates itself and the setup page
+  asks for the first Super Admin. No test seed or demo data is shipped.
+- Run locally with `php -S 127.0.0.1:8080 index.php` (using `index.php` as
+  the router matches the clean-URL behaviour of the included `.htaccess`).
 
 ## Security notes
 
@@ -195,7 +180,8 @@ All cron scripts refuse web access (403) and log to `storage/logs/`.
 - Login is rate-limited in the database (`login_attempts`); Login Keys are
   looked up by an indexed SHA-256 fingerprint, never stored in plain text as
   identifiers.
-- Money columns use `DECIMAL`; timestamps are stored in UTC.
+- Money columns use `NUMERIC` and the application rounds money to 6 decimal
+  places; timestamps are stored in UTC.
 - `mail()` is used for bank-account email OTP — make sure server mail works
   before relying on it.
 
@@ -207,7 +193,9 @@ All cron scripts refuse web access (403) and log to `storage/logs/`.
 - `views/` — user, agent, and auth screens
 - `admin/<segment>/file/` — Super Admin screens (folder matches `ADMIN_SECRET_PATH`)
 - `assets/` — vendored Bootstrap 5.3, `css/app.css`, `js/app.js`
-- `database/` — one single file, `database.sql` (plus `.htaccess` blocking web
-  access to the folder)
+- `database/` — one single schema file, `database.sql`, which the system
+  runs by itself (plus `.htaccess` blocking web access to the folder)
+- `storage/` — runtime files; `storage/database.sqlite` is the whole
+  database (auto-created, web-blocked, never committed)
 - `cron/` — CLI-only background jobs
 - `storage/` — logs and uploads (web access blocked)

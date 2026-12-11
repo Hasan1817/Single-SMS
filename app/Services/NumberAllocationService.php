@@ -14,7 +14,7 @@ class NumberAllocationService
     {
         $pdo = Database::getConnection();
         try {
-            $st = $pdo->prepare("SELECT TIMESTAMPDIFF(SECOND, MAX(allocated_at), NOW()) AS since_last FROM number_allocations WHERE user_id = ?");
+            $st = $pdo->prepare("SELECT CAST((julianday('now') - julianday(MAX(allocated_at))) * 86400 AS INTEGER) AS since_last FROM number_allocations WHERE user_id = ?");
             $st->execute([$userId]);
             $since = $st->fetchColumn();
             if ($since === false || $since === null) {
@@ -53,14 +53,14 @@ class NumberAllocationService
         }
 
         try {
-            $pdo->beginTransaction();
+            Database::beginImmediate($pdo);
 
             // ইউজার অ্যাক্টিভ আছে কিনা যাচাই
             $uStmt = $pdo->prepare("SELECT status FROM users WHERE id = ? LIMIT 1");
             $uStmt->execute([$userId]);
             $uRow = $uStmt->fetch();
             if (!$uRow || $uRow['status'] !== 'active') {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return ['ok' => false, 'message' => 'Your account is not active.'];
             }
 
@@ -73,40 +73,39 @@ class NumberAllocationService
             ");
             $opStmt->execute([$operatorId, $countryId]);
             if (!$opStmt->fetch()) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return ['ok' => false, 'message' => 'Selected country or operator is unavailable.'];
             }
 
-            // Atomic Row Lock (FOR UPDATE) দিয়ে ১টি Available নম্বর নেওয়া
+            // BEGIN IMMEDIATE writer lock দিয়ে ১টি Available নম্বর নেওয়া
             $numStmt = $pdo->prepare("
                 SELECT id, phone_number, local_number
                 FROM numbers
                 WHERE country_id = ? AND operator_id = ? AND status = 'available'
                 ORDER BY updated_at ASC, id ASC
                 LIMIT 1
-                FOR UPDATE
             ");
             $numStmt->execute([$countryId, $operatorId]);
             $number = $numStmt->fetch();
 
             if (!$number) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return ['ok' => false, 'message' => 'No Available Number'];
             }
 
             // নম্বরের স্ট্যাটাস allocated করা
-            $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = NOW() WHERE id = ?")
+            $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([$number['id']]);
 
             // ২৪ ঘণ্টার রিজার্ভেশন তৈরি
             $allocStmt = $pdo->prepare("
                 INSERT INTO number_allocations (number_id, user_id, agent_id, number_format, allocated_at, expires_at, status)
-                VALUES (?, ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 24 HOUR), 'active')
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, datetime('now', '+24 hours'), 'active')
             ");
             $allocStmt->execute([$number['id'], $userId, $agentId, $format]);
             $allocId = (int)$pdo->lastInsertId();
 
-            $pdo->commit();
+            Database::commitTx($pdo);
 
             return [
                 'ok'            => true,
@@ -117,8 +116,8 @@ class NumberAllocationService
                 'message'       => 'Number Allocated',
             ];
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+            if (Database::inTx()) {
+                Database::rollBackTx($pdo);
             }
             return ['ok' => false, 'message' => 'Allocation error. Please try again.'];
         }
@@ -143,13 +142,13 @@ class NumberAllocationService
         }
 
         try {
-            $pdo->beginTransaction();
+            Database::beginImmediate($pdo);
 
             $uStmt = $pdo->prepare("SELECT status FROM users WHERE id = ? LIMIT 1");
             $uStmt->execute([$userId]);
             $uRow = $uStmt->fetch();
             if (!$uRow || $uRow['status'] !== 'active') {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return ['ok' => false, 'message' => 'Your account is not active.'];
             }
 
@@ -163,24 +162,20 @@ class NumberAllocationService
             $rStmt->execute([$rangeId]);
             $range = $rStmt->fetch();
             if (!$range) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return ['ok' => false, 'message' => 'Selected CLI Range is unavailable.'];
             }
 
-            $hasRangeCol = (bool)$pdo->query(
-                "SELECT COUNT(*) FROM information_schema.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'numbers' AND COLUMN_NAME = 'cli_range_id'"
-            )->fetchColumn();
+            $hasRangeCol = Database::columnExists($pdo, 'numbers', 'cli_range_id');
 
             if ($hasRangeCol) {
                 $numStmt = $pdo->prepare("
                     SELECT id, phone_number, local_number, cli_range_id
                     FROM numbers
                     WHERE country_id = ? AND status = 'available'
-                      AND (cli_range_id = ? OR (cli_range_id IS NULL AND REPLACE(REPLACE(phone_number, '+', ''), ' ', '') LIKE CONCAT(?, '%')))
+                      AND (cli_range_id = ? OR (cli_range_id IS NULL AND REPLACE(REPLACE(phone_number, '+', ''), ' ', '') LIKE ? || '%'))
                     ORDER BY updated_at ASC, id ASC
                     LIMIT 1
-                    FOR UPDATE
                 ");
                 $numStmt->execute([(int)$range['country_id'], $rangeId, (string)$range['prefix']]);
             } else {
@@ -188,36 +183,35 @@ class NumberAllocationService
                     SELECT id, phone_number, local_number
                     FROM numbers
                     WHERE country_id = ? AND status = 'available'
-                      AND REPLACE(REPLACE(phone_number, '+', ''), ' ', '') LIKE CONCAT(?, '%')
+                      AND REPLACE(REPLACE(phone_number, '+', ''), ' ', '') LIKE ? || '%'
                     ORDER BY updated_at ASC, id ASC
                     LIMIT 1
-                    FOR UPDATE
                 ");
                 $numStmt->execute([(int)$range['country_id'], (string)$range['prefix']]);
             }
             $number = $numStmt->fetch();
 
             if (!$number) {
-                $pdo->rollBack();
+                Database::rollBackTx($pdo);
                 return ['ok' => false, 'message' => 'No Available Number'];
             }
 
             if ($hasRangeCol && empty($number['cli_range_id'])) {
-                $pdo->prepare("UPDATE numbers SET status = 'allocated', cli_range_id = ?, updated_at = NOW() WHERE id = ?")
+                $pdo->prepare("UPDATE numbers SET status = 'allocated', cli_range_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     ->execute([$rangeId, $number['id']]);
             } else {
-                $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = NOW() WHERE id = ?")
+                $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     ->execute([$number['id']]);
             }
 
             $allocStmt = $pdo->prepare("
                 INSERT INTO number_allocations (number_id, user_id, agent_id, number_format, allocated_at, expires_at, status)
-                VALUES (?, ?, ?, ?, NOW(), DATE_ADD(NOW(), INTERVAL 24 HOUR), 'active')
+                VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, datetime('now', '+24 hours'), 'active')
             ");
             $allocStmt->execute([$number['id'], $userId, $agentId, $format]);
             $allocId = (int)$pdo->lastInsertId();
 
-            $pdo->commit();
+            Database::commitTx($pdo);
 
             return [
                 'ok'            => true,
@@ -228,8 +222,8 @@ class NumberAllocationService
                 'message'       => 'Number Allocated',
             ];
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+            if (Database::inTx()) {
+                Database::rollBackTx($pdo);
             }
             return ['ok' => false, 'message' => 'Allocation error. Please try again.'];
         }
@@ -244,16 +238,15 @@ class NumberAllocationService
     {
         $pdo = Database::getConnection();
         try {
-            $pdo->beginTransaction();
+            Database::beginImmediate($pdo);
 
             $expired = $pdo->query("
                 SELECT id, number_id FROM number_allocations
-                WHERE status = 'active' AND expires_at <= NOW()
-                FOR UPDATE
+                WHERE status = 'active' AND expires_at <= CURRENT_TIMESTAMP
             ")->fetchAll();
 
             if (empty($expired)) {
-                $pdo->commit();
+                Database::commitTx($pdo);
                 return 0;
             }
 
@@ -261,19 +254,19 @@ class NumberAllocationService
             $numIds   = array_column($expired, 'number_id');
 
             $inAlloc = implode(',', array_fill(0, count($allocIds), '?'));
-            $pdo->prepare("UPDATE number_allocations SET status = 'expired', released_at = NOW() WHERE id IN ({$inAlloc})")
+            $pdo->prepare("UPDATE number_allocations SET status = 'expired', released_at = CURRENT_TIMESTAMP WHERE id IN ({$inAlloc})")
                 ->execute($allocIds);
 
             $inNum = implode(',', array_fill(0, count($numIds), '?'));
             // One-time use: the number is finished forever, never re-allocated.
-            $pdo->prepare("UPDATE numbers SET status = 'used', updated_at = NOW() WHERE id IN ({$inNum}) AND status = 'allocated'")
+            $pdo->prepare("UPDATE numbers SET status = 'used', updated_at = CURRENT_TIMESTAMP WHERE id IN ({$inNum}) AND status = 'allocated'")
                 ->execute($numIds);
 
-            $pdo->commit();
+            Database::commitTx($pdo);
             return count($expired);
         } catch (Throwable $e) {
-            if ($pdo->inTransaction()) {
-                $pdo->rollBack();
+            if (Database::inTx()) {
+                Database::rollBackTx($pdo);
             }
             return 0;
         }

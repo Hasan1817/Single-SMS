@@ -1,665 +1,489 @@
 -- SMS MONSTER - Single database file (the ONLY database file you need)
--- Import this ONE file and the database is ready. It works for BOTH cases:
---   1) Fresh install (empty database): creates all 26 tables and adds the
---      5 standard payment methods.
---   2) Existing / old install: adds any missing tables, columns and indexes
---      and KEEPS all your existing data. Nothing is deleted.
--- Safe to run more than once: running it again does not error and does not
--- duplicate data.
+-- SQLite edition: you never import this file by hand and there is no
+-- separate database setup. The system creates its own database file
+-- (storage/database.sqlite) and runs this schema automatically the
+-- first time it starts. Every statement is safe to run again: existing
+-- tables and data are kept, nothing is deleted or duplicated.
 -- Contains NO demo numbers, NO fake OTP and NO default admin/password.
--- Create the first Super Admin manually - see README.md.
--- MySQL 8 / MariaDB 10.5+. Charset utf8mb4. Timestamps in UTC.
--- Money columns use DECIMAL(12,6). Never use FLOAT for money.
--- NOTE: login_key_fingerprint for old users is backfilled automatically on
--- each user's next successful login (it cannot be done in SQL).
-
-SET NAMES utf8mb4;
-SET time_zone = '+00:00';
-
--- ============================================================
--- PART 1: All 26 tables (created only if they do not exist yet)
--- ============================================================
+-- The first Super Admin is created on the first-run setup page.
+-- Timestamps are UTC text ('YYYY-MM-DD HH:MM:SS'). Money columns use
+-- NUMERIC and the application rounds money to 6 decimal places.
 
 CREATE TABLE IF NOT EXISTS admins (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(191) NOT NULL,
-  email VARCHAR(191) NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  status ENUM('active','blocked') NOT NULL DEFAULT 'active',
-  theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
-  last_login_at DATETIME NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_admins_email (email)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','blocked')),
+  theme_preference TEXT NOT NULL DEFAULT 'light' CHECK (theme_preference IN ('light','dark')),
+  last_login_at TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (email)
+);
 
 CREATE TABLE IF NOT EXISTS agents (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(191) NOT NULL,
-  email VARCHAR(191) NOT NULL,
-  password_hash VARCHAR(255) NOT NULL,
-  telegram_username VARCHAR(191) NULL DEFAULT NULL,
-  whatsapp_number VARCHAR(32) NULL DEFAULT NULL,
-  min_user_withdrawal DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  status ENUM('active','blocked') NOT NULL DEFAULT 'active',
-  theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
-  last_login_at DATETIME NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_agents_email (email),
-  KEY idx_agents_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  telegram_username TEXT NULL DEFAULT NULL,
+  whatsapp_number TEXT NULL DEFAULT NULL,
+  min_user_withdrawal NUMERIC NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','blocked')),
+  theme_preference TEXT NOT NULL DEFAULT 'light' CHECK (theme_preference IN ('light','dark')),
+  last_login_at TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (email)
+);
+CREATE INDEX IF NOT EXISTS idx_agents_status ON agents (status);
 
 CREATE TABLE IF NOT EXISTS users (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(191) NOT NULL,
-  email VARCHAR(191) NOT NULL,
-  username VARCHAR(191) NULL DEFAULT NULL,
-  password_hash VARCHAR(255) NULL DEFAULT NULL,
-  telegram_username VARCHAR(191) NULL DEFAULT NULL,
-  whatsapp_number VARCHAR(32) NULL DEFAULT NULL,
-  login_key_hash VARCHAR(255) NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  username TEXT NULL DEFAULT NULL,
+  password_hash TEXT NULL DEFAULT NULL,
+  telegram_username TEXT NULL DEFAULT NULL,
+  whatsapp_number TEXT NULL DEFAULT NULL,
+  login_key_hash TEXT NOT NULL,
   login_key_encrypted TEXT NOT NULL,
-  login_key_fingerprint CHAR(64) NULL DEFAULT NULL,
-  otp_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  status ENUM('active','blocked','deleted') NOT NULL DEFAULT 'active',
-  theme_preference ENUM('light','dark') NOT NULL DEFAULT 'light',
-  last_login_at DATETIME NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_users_email (email),
-  UNIQUE KEY uq_users_username (username),
-  UNIQUE KEY uq_users_login_fingerprint (login_key_fingerprint),
-  KEY idx_users_agent (agent_id),
-  KEY idx_users_status (status),
-  CONSTRAINT fk_users_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  login_key_fingerprint TEXT NULL DEFAULT NULL,
+  otp_rate NUMERIC NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','blocked','deleted')),
+  theme_preference TEXT NOT NULL DEFAULT 'light' CHECK (theme_preference IN ('light','dark')),
+  last_login_at TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (email),
+  UNIQUE (username),
+  UNIQUE (login_key_fingerprint)
+);
+CREATE INDEX IF NOT EXISTS idx_users_agent ON users (agent_id);
+CREATE INDEX IF NOT EXISTS idx_users_status ON users (status);
 
 CREATE TABLE IF NOT EXISTS providers (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(191) NOT NULL,
-  company_name VARCHAR(191) NULL DEFAULT NULL,
-  website VARCHAR(255) NULL DEFAULT NULL,
-  contact_email VARCHAR(191) NULL DEFAULT NULL,
-  api_base_url VARCHAR(255) NOT NULL,
-  integration_type ENUM('REST_API','SMPP') NOT NULL DEFAULT 'REST_API',
-  connection_status ENUM('unknown','connected','error') NOT NULL DEFAULT 'unknown',
-  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_providers_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  company_name TEXT NULL DEFAULT NULL,
+  website TEXT NULL DEFAULT NULL,
+  contact_email TEXT NULL DEFAULT NULL,
+  api_base_url TEXT NOT NULL,
+  integration_type TEXT NOT NULL DEFAULT 'REST_API' CHECK (integration_type IN ('REST_API','SMPP')),
+  connection_status TEXT NOT NULL DEFAULT 'unknown' CHECK (connection_status IN ('unknown','connected','error')),
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_providers_status ON providers (status);
 
 CREATE TABLE IF NOT EXISTS provider_credentials (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  provider_id BIGINT UNSIGNED NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE CASCADE ON UPDATE CASCADE,
   api_key_encrypted TEXT NULL DEFAULT NULL,
-  username VARCHAR(191) NULL DEFAULT NULL,
-  system_id VARCHAR(191) NULL DEFAULT NULL,
+  username TEXT NULL DEFAULT NULL,
+  system_id TEXT NULL DEFAULT NULL,
   password_encrypted TEXT NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_provider_credentials_provider (provider_id),
-  CONSTRAINT fk_provider_credentials_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (provider_id)
+);
 
 CREATE TABLE IF NOT EXISTS countries (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(191) NOT NULL,
-  iso_code VARCHAR(10) NOT NULL,
-  calling_code VARCHAR(10) NOT NULL,
-  national_format VARCHAR(100) NULL DEFAULT NULL,
-  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_countries_name (name),
-  UNIQUE KEY uq_countries_iso (iso_code),
-  KEY idx_countries_status (status)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  iso_code TEXT NOT NULL,
+  calling_code TEXT NOT NULL,
+  national_format TEXT NULL DEFAULT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (name),
+  UNIQUE (iso_code)
+);
+CREATE INDEX IF NOT EXISTS idx_countries_status ON countries (status);
 
 CREATE TABLE IF NOT EXISTS operators (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  country_id BIGINT UNSIGNED NOT NULL,
-  provider_id BIGINT UNSIGNED NOT NULL,
-  name VARCHAR(191) NOT NULL,
-  provider_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  agent_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_operators_country_provider_name (country_id, provider_id, name),
-  KEY idx_operators_country (country_id),
-  KEY idx_operators_provider (provider_id),
-  KEY idx_operators_status (status),
-  CONSTRAINT fk_operators_country FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_operators_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  country_id INTEGER NOT NULL REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  name TEXT NOT NULL,
+  provider_rate NUMERIC NOT NULL DEFAULT 0,
+  agent_rate NUMERIC NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (country_id, provider_id, name)
+);
+CREATE INDEX IF NOT EXISTS idx_operators_country ON operators (country_id);
+CREATE INDEX IF NOT EXISTS idx_operators_provider ON operators (provider_id);
+CREATE INDEX IF NOT EXISTS idx_operators_status ON operators (status);
 
 CREATE TABLE IF NOT EXISTS rate_versions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  entity_type ENUM('user','operator') NOT NULL,
-  entity_id BIGINT UNSIGNED NOT NULL,
-  provider_rate DECIMAL(12,6) NULL DEFAULT NULL,
-  agent_rate DECIMAL(12,6) NULL DEFAULT NULL,
-  user_rate DECIMAL(12,6) NULL DEFAULT NULL,
-  changed_by_role ENUM('admin','agent') NOT NULL,
-  changed_by_id BIGINT UNSIGNED NOT NULL,
-  effective_from DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_rate_versions_entity (entity_type, entity_id, effective_from)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('user','operator')),
+  entity_id INTEGER NOT NULL,
+  provider_rate NUMERIC NULL DEFAULT NULL,
+  agent_rate NUMERIC NULL DEFAULT NULL,
+  user_rate NUMERIC NULL DEFAULT NULL,
+  changed_by_role TEXT NOT NULL CHECK (changed_by_role IN ('admin','agent')),
+  changed_by_id INTEGER NOT NULL,
+  effective_from TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_rate_versions_entity ON rate_versions (entity_type, entity_id, effective_from);
 
 CREATE TABLE IF NOT EXISTS number_upload_batches (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  admin_id BIGINT UNSIGNED NOT NULL,
-  country_id BIGINT UNSIGNED NOT NULL,
-  operator_id BIGINT UNSIGNED NOT NULL,
-  cli_range_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  file_name VARCHAR(255) NOT NULL,
-  total_lines INT UNSIGNED NOT NULL DEFAULT 0,
-  imported_count INT UNSIGNED NOT NULL DEFAULT 0,
-  duplicate_count INT UNSIGNED NOT NULL DEFAULT 0,
-  invalid_count INT UNSIGNED NOT NULL DEFAULT 0,
-  failed_count INT UNSIGNED NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_batches_operator (operator_id),
-  CONSTRAINT fk_batches_admin FOREIGN KEY (admin_id) REFERENCES admins(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_batches_country FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_batches_operator FOREIGN KEY (operator_id) REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  admin_id INTEGER NOT NULL REFERENCES admins(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  country_id INTEGER NOT NULL REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  operator_id INTEGER NOT NULL REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  cli_range_id INTEGER NULL DEFAULT NULL,
+  file_name TEXT NOT NULL,
+  total_lines INTEGER NOT NULL DEFAULT 0,
+  imported_count INTEGER NOT NULL DEFAULT 0,
+  duplicate_count INTEGER NOT NULL DEFAULT 0,
+  invalid_count INTEGER NOT NULL DEFAULT 0,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_batches_operator ON number_upload_batches (operator_id);
 
 CREATE TABLE IF NOT EXISTS numbers (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  provider_id BIGINT UNSIGNED NOT NULL,
-  country_id BIGINT UNSIGNED NOT NULL,
-  operator_id BIGINT UNSIGNED NOT NULL,
-  batch_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  cli_range_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  phone_number VARCHAR(32) NOT NULL,
-  local_number VARCHAR(32) NOT NULL,
-  status ENUM('available','allocated','used','expired','released','disabled','archived') NOT NULL DEFAULT 'available',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_numbers_phone (phone_number),
-  KEY idx_numbers_alloc (country_id, operator_id, status, updated_at),
-  KEY idx_numbers_range (cli_range_id, status),
-  KEY idx_numbers_provider (provider_id),
-  KEY idx_numbers_batch (batch_id),
-  CONSTRAINT fk_numbers_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_numbers_country FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_numbers_operator FOREIGN KEY (operator_id) REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_numbers_batch FOREIGN KEY (batch_id) REFERENCES number_upload_batches(id) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  country_id INTEGER NOT NULL REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  operator_id INTEGER NOT NULL REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  batch_id INTEGER NULL DEFAULT NULL REFERENCES number_upload_batches(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  cli_range_id INTEGER NULL DEFAULT NULL,
+  phone_number TEXT NOT NULL,
+  local_number TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available','allocated','used','expired','released','disabled','archived')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (phone_number)
+);
+CREATE INDEX IF NOT EXISTS idx_numbers_alloc ON numbers (country_id, operator_id, status, updated_at);
+CREATE INDEX IF NOT EXISTS idx_numbers_range ON numbers (cli_range_id, status);
+CREATE INDEX IF NOT EXISTS idx_numbers_provider ON numbers (provider_id);
+CREATE INDEX IF NOT EXISTS idx_numbers_batch ON numbers (batch_id);
 
 CREATE TABLE IF NOT EXISTS number_allocations (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  number_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  number_format ENUM('national','remove_plus') NOT NULL DEFAULT 'national',
-  allocated_at DATETIME NOT NULL,
-  expires_at DATETIME NOT NULL,
-  released_at DATETIME NULL DEFAULT NULL,
-  status ENUM('active','expired','released') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_alloc_user (user_id, id),
-  KEY idx_alloc_number_period (number_id, allocated_at, expires_at),
-  KEY idx_alloc_active_expiry (status, expires_at),
-  CONSTRAINT fk_alloc_number FOREIGN KEY (number_id) REFERENCES numbers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_alloc_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_alloc_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  number_id INTEGER NOT NULL REFERENCES numbers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  number_format TEXT NOT NULL DEFAULT 'national' CHECK (number_format IN ('national','remove_plus')),
+  allocated_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  released_at TEXT NULL DEFAULT NULL,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','released')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_alloc_user ON number_allocations (user_id, id);
+CREATE INDEX IF NOT EXISTS idx_alloc_number_period ON number_allocations (number_id, allocated_at, expires_at);
+CREATE INDEX IF NOT EXISTS idx_alloc_active_expiry ON number_allocations (status, expires_at);
 
 CREATE TABLE IF NOT EXISTS sms_messages (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  provider_id BIGINT UNSIGNED NOT NULL,
-  provider_message_id VARCHAR(191) NULL DEFAULT NULL,
-  message_hash CHAR(64) NOT NULL,
-  number_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  allocation_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  user_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  agent_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  country_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  operator_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  phone_number VARCHAR(32) NOT NULL,
-  sender_id VARCHAR(191) NULL DEFAULT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  provider_message_id TEXT NULL DEFAULT NULL,
+  message_hash TEXT NOT NULL,
+  number_id INTEGER NULL DEFAULT NULL REFERENCES numbers(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  allocation_id INTEGER NULL DEFAULT NULL REFERENCES number_allocations(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  user_id INTEGER NULL DEFAULT NULL REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  agent_id INTEGER NULL DEFAULT NULL REFERENCES agents(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  country_id INTEGER NULL DEFAULT NULL REFERENCES countries(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  operator_id INTEGER NULL DEFAULT NULL REFERENCES operators(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  phone_number TEXT NOT NULL,
+  sender_id TEXT NULL DEFAULT NULL,
   message_body TEXT NOT NULL,
-  extracted_otp VARCHAR(16) NULL DEFAULT NULL,
-  received_at DATETIME NOT NULL,
-  attribution_status ENUM('matched','quarantined','unmatched') NOT NULL DEFAULT 'unmatched',
-  is_billed TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_sms_message_hash (message_hash),
-  KEY idx_sms_alloc_received (allocation_id, received_at),
-  KEY idx_sms_received (received_at),
-  KEY idx_sms_country_received (country_id, received_at),
-  KEY idx_sms_user (user_id),
-  KEY idx_sms_attribution (attribution_status, is_billed),
-  CONSTRAINT fk_sms_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_sms_number FOREIGN KEY (number_id) REFERENCES numbers(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT fk_sms_alloc FOREIGN KEY (allocation_id) REFERENCES number_allocations(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT fk_sms_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT fk_sms_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT fk_sms_country FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE SET NULL ON UPDATE CASCADE,
-  CONSTRAINT fk_sms_operator FOREIGN KEY (operator_id) REFERENCES operators(id) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  extracted_otp TEXT NULL DEFAULT NULL,
+  received_at TEXT NOT NULL,
+  attribution_status TEXT NOT NULL DEFAULT 'unmatched' CHECK (attribution_status IN ('matched','quarantined','unmatched')),
+  is_billed INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (message_hash)
+);
+CREATE INDEX IF NOT EXISTS idx_sms_alloc_received ON sms_messages (allocation_id, received_at);
+CREATE INDEX IF NOT EXISTS idx_sms_received ON sms_messages (received_at);
+CREATE INDEX IF NOT EXISTS idx_sms_country_received ON sms_messages (country_id, received_at);
+CREATE INDEX IF NOT EXISTS idx_sms_user ON sms_messages (user_id);
+CREATE INDEX IF NOT EXISTS idx_sms_attribution ON sms_messages (attribution_status, is_billed);
 
 CREATE TABLE IF NOT EXISTS provider_cdr (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  provider_id BIGINT UNSIGNED NOT NULL,
-  provider_record_id VARCHAR(191) NULL DEFAULT NULL,
-  phone_number VARCHAR(32) NULL DEFAULT NULL,
-  sender_id VARCHAR(191) NULL DEFAULT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  provider_record_id TEXT NULL DEFAULT NULL,
+  phone_number TEXT NULL DEFAULT NULL,
+  sender_id TEXT NULL DEFAULT NULL,
   message_body TEXT NULL DEFAULT NULL,
-  received_at DATETIME NULL DEFAULT NULL,
-  cdr_status VARCHAR(50) NULL DEFAULT NULL,
-  raw_payload JSON NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_provider_cdr_record (provider_id, provider_record_id),
-  KEY idx_provider_cdr_received (received_at),
-  CONSTRAINT fk_provider_cdr_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  received_at TEXT NULL DEFAULT NULL,
+  cdr_status TEXT NULL DEFAULT NULL,
+  raw_payload TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (provider_id, provider_record_id)
+);
+CREATE INDEX IF NOT EXISTS idx_provider_cdr_received ON provider_cdr (received_at);
 
 -- CLI Ranges: number prefix ranges created by Super Admin per country.
 -- agent_rate = amount the platform pays the Agent for each billable SMS
 -- received on a number in this range, in the range's currency.
 CREATE TABLE IF NOT EXISTS cli_ranges (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(191) NOT NULL,
-  country_id BIGINT UNSIGNED NOT NULL,
-  prefix VARCHAR(20) NOT NULL,
-  currency_symbol VARCHAR(10) NOT NULL DEFAULT '$',
-  agent_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_ranges_country (country_id),
-  KEY idx_ranges_prefix (prefix),
-  KEY idx_ranges_status (status),
-  CONSTRAINT fk_ranges_country FOREIGN KEY (country_id) REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  country_id INTEGER NOT NULL REFERENCES countries(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  prefix TEXT NOT NULL,
+  currency_symbol TEXT NOT NULL DEFAULT '$',
+  agent_rate NUMERIC NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_ranges_country ON cli_ranges (country_id);
+CREATE INDEX IF NOT EXISTS idx_ranges_prefix ON cli_ranges (prefix);
+CREATE INDEX IF NOT EXISTS idx_ranges_status ON cli_ranges (status);
 
 -- Per-Agent user rate for each CLI Range: what the Agent pays his own
 -- Users for each billable SMS in that range (same currency as the range).
 CREATE TABLE IF NOT EXISTS agent_range_rates (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  cli_range_id BIGINT UNSIGNED NOT NULL,
-  user_rate DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_agent_range (agent_id, cli_range_id),
-  KEY idx_agent_range_rates_range (cli_range_id),
-  CONSTRAINT fk_arr_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_arr_range FOREIGN KEY (cli_range_id) REFERENCES cli_ranges(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  cli_range_id INTEGER NOT NULL REFERENCES cli_ranges(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  user_rate NUMERIC NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (agent_id, cli_range_id)
+);
+CREATE INDEX IF NOT EXISTS idx_agent_range_rates_range ON agent_range_rates (cli_range_id);
 
 -- Agent withdrawal requests to the platform (Super Admin approves/rejects).
 CREATE TABLE IF NOT EXISTS agent_payment_requests (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  amount DECIMAL(12,6) NOT NULL,
-  currency_symbol VARCHAR(10) NOT NULL DEFAULT '$',
-  payment_method VARCHAR(191) NOT NULL,
-  account_details VARCHAR(500) NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  amount NUMERIC NOT NULL,
+  currency_symbol TEXT NOT NULL DEFAULT '$',
+  payment_method TEXT NOT NULL,
+  account_details TEXT NOT NULL,
   payment_details TEXT NULL DEFAULT NULL,
-  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
-  rejection_reason VARCHAR(255) NULL DEFAULT NULL,
-  transaction_reference VARCHAR(191) NULL DEFAULT NULL,
-  processed_at DATETIME NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_agent_payreq_agent_status (agent_id, status),
-  KEY idx_agent_payreq_status (status, id),
-  CONSTRAINT fk_agent_payreq_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  rejection_reason TEXT NULL DEFAULT NULL,
+  transaction_reference TEXT NULL DEFAULT NULL,
+  processed_at TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_agent_payreq_agent_status ON agent_payment_requests (agent_id, status);
+CREATE INDEX IF NOT EXISTS idx_agent_payreq_status ON agent_payment_requests (status, id);
 
 CREATE TABLE IF NOT EXISTS billing_events (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  sms_message_id BIGINT UNSIGNED NOT NULL,
-  provider_id BIGINT UNSIGNED NOT NULL,
-  operator_id BIGINT UNSIGNED NOT NULL,
-  number_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  provider_rate DECIMAL(12,6) NOT NULL,
-  agent_rate DECIMAL(12,6) NOT NULL,
-  user_rate DECIMAL(12,6) NOT NULL,
-  platform_margin DECIMAL(12,6) NOT NULL,
-  agent_margin DECIMAL(12,6) NOT NULL,
-  cli_range_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  currency_symbol VARCHAR(10) NULL DEFAULT NULL,
-  billed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_billing_sms (sms_message_id),
-  KEY idx_billing_agent_time (agent_id, billed_at),
-  KEY idx_billing_user_time (user_id, billed_at),
-  KEY idx_billing_operator (operator_id),
-  KEY idx_billing_range (cli_range_id),
-  CONSTRAINT fk_billing_sms FOREIGN KEY (sms_message_id) REFERENCES sms_messages(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_provider FOREIGN KEY (provider_id) REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_operator FOREIGN KEY (operator_id) REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_number FOREIGN KEY (number_id) REFERENCES numbers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_billing_range FOREIGN KEY (cli_range_id) REFERENCES cli_ranges(id) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  sms_message_id INTEGER NOT NULL REFERENCES sms_messages(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  operator_id INTEGER NOT NULL REFERENCES operators(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  number_id INTEGER NOT NULL REFERENCES numbers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  provider_rate NUMERIC NOT NULL,
+  agent_rate NUMERIC NOT NULL,
+  user_rate NUMERIC NOT NULL,
+  platform_margin NUMERIC NOT NULL,
+  agent_margin NUMERIC NOT NULL,
+  cli_range_id INTEGER NULL DEFAULT NULL REFERENCES cli_ranges(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  currency_symbol TEXT NULL DEFAULT NULL,
+  billed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (sms_message_id)
+);
+CREATE INDEX IF NOT EXISTS idx_billing_agent_time ON billing_events (agent_id, billed_at);
+CREATE INDEX IF NOT EXISTS idx_billing_user_time ON billing_events (user_id, billed_at);
+CREATE INDEX IF NOT EXISTS idx_billing_operator ON billing_events (operator_id);
+CREATE INDEX IF NOT EXISTS idx_billing_range ON billing_events (cli_range_id);
 
 CREATE TABLE IF NOT EXISTS financial_ledger (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  account_type ENUM('platform','agent','user') NOT NULL,
-  account_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  entry_type ENUM('credit','debit') NOT NULL,
-  amount DECIMAL(12,6) NOT NULL,
-  reference_type VARCHAR(50) NOT NULL,
-  reference_id BIGINT UNSIGNED NOT NULL,
-  description VARCHAR(255) NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_ledger_account (account_type, account_id, created_at),
-  KEY idx_ledger_reference (reference_type, reference_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  account_type TEXT NOT NULL CHECK (account_type IN ('platform','agent','user')),
+  account_id INTEGER NOT NULL DEFAULT 0,
+  entry_type TEXT NOT NULL CHECK (entry_type IN ('credit','debit')),
+  amount NUMERIC NOT NULL,
+  reference_type TEXT NOT NULL,
+  reference_id INTEGER NOT NULL,
+  description TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_ledger_account ON financial_ledger (account_type, account_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ledger_reference ON financial_ledger (reference_type, reference_id);
 
 CREATE TABLE IF NOT EXISTS user_balances (
-  user_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
-  total_earned DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  available_balance DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  pending_withdrawal DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  total_paid DECIMAL(12,6) NOT NULL DEFAULT 0.000000,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  CONSTRAINT fk_balances_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  user_id INTEGER NOT NULL PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  total_earned NUMERIC NOT NULL DEFAULT 0,
+  available_balance NUMERIC NOT NULL DEFAULT 0,
+  pending_withdrawal NUMERIC NOT NULL DEFAULT 0,
+  total_paid NUMERIC NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS payment_methods (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(191) NOT NULL,
-  method_type ENUM('mobile_wallet','crypto','bank','other') NOT NULL DEFAULT 'other',
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  method_type TEXT NOT NULL DEFAULT 'other' CHECK (method_type IN ('mobile_wallet','crypto','bank','other')),
   fields TEXT NULL DEFAULT NULL,
-  status ENUM('active','disabled') NOT NULL DEFAULT 'active',
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_payment_methods_name (name)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','disabled')),
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (name)
+);
 
 -- Agent's own saved payout accounts (e.g. his bKash number or crypto wallet),
 -- set from his own account and reused for withdrawals.
 CREATE TABLE IF NOT EXISTS agent_payment_accounts (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  payment_method_id BIGINT UNSIGNED NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  payment_method_id INTEGER NOT NULL REFERENCES payment_methods(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   account_details TEXT NOT NULL,
   payment_details TEXT NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_apa_agent (agent_id),
-  CONSTRAINT fk_apa_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT fk_apa_method FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_apa_agent ON agent_payment_accounts (agent_id);
 
 -- Key/value system settings (e.g. minimum Agent withdrawal set by Admin).
 CREATE TABLE IF NOT EXISTS system_settings (
-  setting_key VARCHAR(191) PRIMARY KEY,
-  setting_value VARCHAR(500) NULL DEFAULT NULL,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  setting_key TEXT PRIMARY KEY,
+  setting_value TEXT NULL DEFAULT NULL,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS user_payment_accounts (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  payment_method_id BIGINT UNSIGNED NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  payment_method_id INTEGER NOT NULL REFERENCES payment_methods(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   account_details TEXT NOT NULL,
   payment_details TEXT NULL DEFAULT NULL,
-  is_verified TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_upa_user (user_id),
-  CONSTRAINT fk_upa_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT fk_upa_method FOREIGN KEY (payment_method_id) REFERENCES payment_methods(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  is_verified INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_upa_user ON user_payment_accounts (user_id);
 
 CREATE TABLE IF NOT EXISTS payment_requests (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  payment_account_id BIGINT UNSIGNED NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  payment_account_id INTEGER NOT NULL REFERENCES user_payment_accounts(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   payment_details TEXT NULL DEFAULT NULL,
-  billing_period VARCHAR(50) NOT NULL,
-  total_sms INT UNSIGNED NOT NULL DEFAULT 0,
-  amount DECIMAL(12,6) NOT NULL,
-  status ENUM('pending','approved','rejected') NOT NULL DEFAULT 'pending',
-  rejection_reason VARCHAR(255) NULL DEFAULT NULL,
-  processed_at DATETIME NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_payreq_agent_status (agent_id, status),
-  KEY idx_payreq_user (user_id, id),
-  CONSTRAINT fk_payreq_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_payreq_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_payreq_account FOREIGN KEY (payment_account_id) REFERENCES user_payment_accounts(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  billing_period TEXT NOT NULL,
+  total_sms INTEGER NOT NULL DEFAULT 0,
+  amount NUMERIC NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+  rejection_reason TEXT NULL DEFAULT NULL,
+  processed_at TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_payreq_agent_status ON payment_requests (agent_id, status);
+CREATE INDEX IF NOT EXISTS idx_payreq_user ON payment_requests (user_id, id);
 
 CREATE TABLE IF NOT EXISTS payment_transactions (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  payment_request_id BIGINT UNSIGNED NOT NULL,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  amount DECIMAL(12,6) NOT NULL,
-  transaction_reference VARCHAR(191) NOT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_paytx_request (payment_request_id),
-  CONSTRAINT fk_paytx_request FOREIGN KEY (payment_request_id) REFERENCES payment_requests(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_paytx_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_paytx_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  payment_request_id INTEGER NOT NULL REFERENCES payment_requests(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  amount NUMERIC NOT NULL,
+  transaction_reference TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_paytx_request ON payment_transactions (payment_request_id);
 
 CREATE TABLE IF NOT EXISTS invoices (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  invoice_number VARCHAR(50) NOT NULL,
-  payment_request_id BIGINT UNSIGNED NOT NULL,
-  user_id BIGINT UNSIGNED NOT NULL,
-  agent_id BIGINT UNSIGNED NOT NULL,
-  billing_period VARCHAR(50) NOT NULL,
-  total_billable_sms INT UNSIGNED NOT NULL DEFAULT 0,
-  total_amount DECIMAL(12,6) NOT NULL,
-  file_path VARCHAR(255) NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_invoices_number (invoice_number),
-  UNIQUE KEY uq_invoices_request (payment_request_id),
-  KEY idx_invoices_user (user_id),
-  CONSTRAINT fk_invoices_request FOREIGN KEY (payment_request_id) REFERENCES payment_requests(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_invoices_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
-  CONSTRAINT fk_invoices_agent FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  invoice_number TEXT NOT NULL,
+  payment_request_id INTEGER NOT NULL REFERENCES payment_requests(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  agent_id INTEGER NOT NULL REFERENCES agents(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  billing_period TEXT NOT NULL,
+  total_billable_sms INTEGER NOT NULL DEFAULT 0,
+  total_amount NUMERIC NOT NULL,
+  file_path TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (invoice_number),
+  UNIQUE (payment_request_id)
+);
+CREATE INDEX IF NOT EXISTS idx_invoices_user ON invoices (user_id);
 
 CREATE TABLE IF NOT EXISTS notifications (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  recipient_role ENUM('admin','agent','user') NOT NULL,
-  recipient_id BIGINT UNSIGNED NOT NULL,
-  title VARCHAR(191) NOT NULL,
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recipient_role TEXT NOT NULL CHECK (recipient_role IN ('admin','agent','user')),
+  recipient_id INTEGER NOT NULL,
+  title TEXT NOT NULL,
   message TEXT NOT NULL,
-  is_read TINYINT(1) NOT NULL DEFAULT 0,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_notif_recipient (recipient_role, recipient_id, is_read, id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  is_read INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_notif_recipient ON notifications (recipient_role, recipient_id, is_read, id);
 
 CREATE TABLE IF NOT EXISTS audit_logs (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  actor_role VARCHAR(20) NOT NULL,
-  actor_id BIGINT UNSIGNED NOT NULL DEFAULT 0,
-  action VARCHAR(100) NOT NULL,
-  ip_address VARCHAR(45) NOT NULL DEFAULT '0.0.0.0',
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  actor_role TEXT NOT NULL,
+  actor_id INTEGER NOT NULL DEFAULT 0,
+  action TEXT NOT NULL,
+  ip_address TEXT NOT NULL DEFAULT '0.0.0.0',
   details TEXT NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_audit_actor (actor_role, actor_id, created_at),
-  KEY idx_audit_created (created_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_audit_actor ON audit_logs (actor_role, actor_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs (created_at);
 
 CREATE TABLE IF NOT EXISTS email_otps (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  email VARCHAR(191) NOT NULL,
-  otp_hash VARCHAR(255) NOT NULL,
-  purpose VARCHAR(50) NOT NULL DEFAULT 'bank_update',
-  expires_at DATETIME NOT NULL,
-  used_at DATETIME NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_email_otps_user (user_id, purpose, used_at, expires_at),
-  CONSTRAINT fk_email_otps_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  email TEXT NOT NULL,
+  otp_hash TEXT NOT NULL,
+  purpose TEXT NOT NULL DEFAULT 'bank_update',
+  expires_at TEXT NOT NULL,
+  used_at TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_email_otps_user ON email_otps (user_id, purpose, used_at, expires_at);
 
 CREATE TABLE IF NOT EXISTS login_attempts (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  ip_address VARCHAR(45) NOT NULL,
-  identifier VARCHAR(191) NOT NULL,
-  identifier_type ENUM('user','agent','admin') NOT NULL,
-  success TINYINT(1) NOT NULL DEFAULT 0,
-  attempted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  KEY idx_login_attempts_ip_ident (ip_address, identifier, attempted_at),
-  KEY idx_login_attempts_ident (identifier, attempted_at)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ip_address TEXT NOT NULL,
+  identifier TEXT NOT NULL,
+  identifier_type TEXT NOT NULL CHECK (identifier_type IN ('user','agent','admin')),
+  success INTEGER NOT NULL DEFAULT 0,
+  attempted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ip_ident ON login_attempts (ip_address, identifier, attempted_at);
+CREATE INDEX IF NOT EXISTS idx_login_attempts_ident ON login_attempts (identifier, attempted_at);
 
 CREATE TABLE IF NOT EXISTS key_reset_requests (
-  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  user_id BIGINT UNSIGNED NOT NULL,
-  status ENUM('pending','approved','rejected','completed') NOT NULL DEFAULT 'pending',
-  requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  processed_by_agent_id BIGINT UNSIGNED NULL DEFAULT NULL,
-  processed_at DATETIME NULL DEFAULT NULL,
-  note VARCHAR(255) NULL DEFAULT NULL,
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  KEY idx_key_reset_user_status (user_id, status),
-  CONSTRAINT fk_key_reset_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
-  CONSTRAINT fk_key_reset_agent FOREIGN KEY (processed_by_agent_id) REFERENCES agents(id) ON DELETE SET NULL ON UPDATE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE ON UPDATE CASCADE,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected','completed')),
+  requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  processed_by_agent_id INTEGER NULL DEFAULT NULL REFERENCES agents(id) ON DELETE SET NULL ON UPDATE CASCADE,
+  processed_at TEXT NULL DEFAULT NULL,
+  note TEXT NULL DEFAULT NULL,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_key_reset_user_status ON key_reset_requests (user_id, status);
 
--- ============================================================
--- PART 2: Upgrade additions for old installs
--- (guarded by information_schema checks, so they are safe no-ops
---  on a fresh install and safe to run more than once)
--- ============================================================
-
-DELIMITER //
-
-DROP PROCEDURE IF EXISTS sm_add_column //
-CREATE PROCEDURE sm_add_column(IN p_table VARCHAR(64), IN p_column VARCHAR(64), IN p_definition TEXT)
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM information_schema.COLUMNS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = p_table AND COLUMN_NAME = p_column) THEN
-    SET @sql = CONCAT('ALTER TABLE `', p_table, '` ADD COLUMN `', p_column, '` ', p_definition);
-    PREPARE stmt FROM @sql;
-    EXECUTE stmt;
-    DEALLOCATE PREPARE stmt;
-  END IF;
-END //
-
-DROP PROCEDURE IF EXISTS sm_add_index //
-CREATE PROCEDURE sm_add_index(IN p_table VARCHAR(64), IN p_index VARCHAR(64), IN p_columns TEXT, IN p_unique TINYINT)
-BEGIN
-  IF NOT EXISTS (SELECT 1 FROM information_schema.STATISTICS
-                 WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = p_table AND INDEX_NAME = p_index) THEN
-    SET @sql = CONCAT('ALTER TABLE `', p_table, '` ADD ', IF(p_unique = 1, 'UNIQUE ', ''), 'KEY `', p_index, '` (', p_columns, ')');
-    PREPARE stmt FROM @sql;
-    EXECUTE stmt;
-    DEALLOCATE PREPARE stmt;
-  END IF;
-END //
-
-DELIMITER ;
-
--- Provider additions (PRD Part 13)
-CALL sm_add_column('providers', 'website', "VARCHAR(255) NULL DEFAULT NULL AFTER company_name");
-CALL sm_add_column('providers', 'contact_email', "VARCHAR(191) NULL DEFAULT NULL AFTER website");
-CALL sm_add_column('providers', 'integration_type', "ENUM('REST_API','SMPP') NOT NULL DEFAULT 'REST_API'");
-CALL sm_add_column('providers', 'connection_status', "ENUM('unknown','connected','error') NOT NULL DEFAULT 'unknown'");
-
--- Provider credentials additions (username / system ID / password-secret, PRD Part 13)
-CALL sm_add_column('provider_credentials', 'username', "VARCHAR(191) NULL DEFAULT NULL");
-CALL sm_add_column('provider_credentials', 'system_id', "VARCHAR(191) NULL DEFAULT NULL");
-CALL sm_add_column('provider_credentials', 'password_encrypted', "TEXT NULL DEFAULT NULL");
-
--- Country addition (PRD Part 16)
-CALL sm_add_column('countries', 'national_format', "VARCHAR(100) NULL DEFAULT NULL");
-
--- Users: indexed login-key fingerprint (backfilled on next successful login)
-CALL sm_add_column('users', 'login_key_fingerprint', "CHAR(64) NULL DEFAULT NULL AFTER login_key_encrypted");
-CALL sm_add_index('users', 'uq_users_login_fingerprint', 'login_key_fingerprint', 1);
-
--- Users: username + password login (created by the Agent).
--- Old accounts keep logging in with their Login Key until the Agent sets
--- a username/password for them.
-CALL sm_add_column('users', 'username', "VARCHAR(191) NULL DEFAULT NULL AFTER email");
-CALL sm_add_column('users', 'password_hash', "VARCHAR(255) NULL DEFAULT NULL AFTER username");
-CALL sm_add_index('users', 'uq_users_username', 'username', 1);
-
--- Numbers: allow disabled/archived inventory states (PRD Part 17).
--- Widening an ENUM is safe to repeat; run only when the table exists.
-SET @has_numbers = (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'numbers');
-SET @sql = IF(@has_numbers > 0,
-  "ALTER TABLE `numbers` MODIFY COLUMN `status` ENUM('available','allocated','used','expired','released','disabled','archived') NOT NULL DEFAULT 'available'",
-  'SELECT 1');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
-
--- Per-account background theme preference (white 'light' default, 'dark' optional)
-CALL sm_add_column('admins', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
-CALL sm_add_column('agents', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
-CALL sm_add_column('users', 'theme_preference', "ENUM('light','dark') NOT NULL DEFAULT 'light'");
-
--- CLI Range billing snapshot on each billing event (range + currency used)
-CALL sm_add_column('billing_events', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
-CALL sm_add_column('billing_events', 'currency_symbol', "VARCHAR(10) NULL DEFAULT NULL");
-CALL sm_add_index('billing_events', 'idx_billing_range', 'cli_range_id', 0);
-
--- Numbers belong to a CLI Range (added by Admin under a range).
--- One-time use: a number taken by a user becomes 'used' after its
--- reservation ends and is never given to anyone again.
-CALL sm_add_column('numbers', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
-CALL sm_add_index('numbers', 'idx_numbers_range', 'cli_range_id, status', 0);
-CALL sm_add_column('number_upload_batches', 'cli_range_id', "BIGINT UNSIGNED NULL DEFAULT NULL");
-
--- Users: allow soft-deleted accounts (Agent can delete his own users).
-SET @has_users = (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users');
-SET @sql = IF(@has_users > 0,
-  "ALTER TABLE `users` MODIFY COLUMN `status` ENUM('active','blocked','deleted') NOT NULL DEFAULT 'active'",
-  'SELECT 1');
-PREPARE stmt FROM @sql;
-EXECUTE stmt;
-DEALLOCATE PREPARE stmt;
-
--- Payment system: method types + custom fields, per-request payment
--- details, minimum withdrawal rules.
-CALL sm_add_column('payment_methods', 'method_type', "ENUM('mobile_wallet','crypto','bank','other') NOT NULL DEFAULT 'other'");
-CALL sm_add_column('payment_methods', 'fields', "TEXT NULL DEFAULT NULL");
-CALL sm_add_column('user_payment_accounts', 'payment_details', "TEXT NULL DEFAULT NULL");
-CALL sm_add_column('payment_requests', 'payment_details', "TEXT NULL DEFAULT NULL");
-CALL sm_add_column('agent_payment_requests', 'payment_details', "TEXT NULL DEFAULT NULL");
-CALL sm_add_column('agents', 'min_user_withdrawal', "DECIMAL(12,6) NOT NULL DEFAULT 0.000000");
-
-DROP PROCEDURE IF EXISTS sm_add_column;
-DROP PROCEDURE IF EXISTS sm_add_index;
-
--- ============================================================
--- PART 3: Standard payment methods (inserted once, never duplicated)
--- ============================================================
-
-INSERT INTO payment_methods (name, status) VALUES
-  ('Binance ID', 'active'),
-  ('USDT TRC20', 'active'),
-  ('bKash', 'active'),
-  ('Nagad', 'active'),
-  ('Bank Transfer', 'active')
-ON DUPLICATE KEY UPDATE status = VALUES(status);
-
--- Give the standard methods their proper type so the right fields
+-- Standard payment methods with their proper type, so the right fields
 -- (operator + mobile number, wallet address, bank details) appear.
-UPDATE payment_methods SET method_type = 'crypto' WHERE name IN ('Binance ID', 'USDT TRC20') AND method_type = 'other';
-UPDATE payment_methods SET method_type = 'mobile_wallet' WHERE name IN ('bKash', 'Nagad', 'Rocket') AND method_type = 'other';
-UPDATE payment_methods SET method_type = 'bank' WHERE name = 'Bank Transfer' AND method_type = 'other';
+-- INSERT OR IGNORE: inserted once, never duplicated, and an Admin's
+-- later changes (disable, custom fields) are never overwritten.
+INSERT OR IGNORE INTO payment_methods (name, method_type, status) VALUES
+  ('Binance ID', 'crypto', 'active'),
+  ('USDT TRC20', 'crypto', 'active'),
+  ('bKash', 'mobile_wallet', 'active'),
+  ('Nagad', 'mobile_wallet', 'active'),
+  ('Bank Transfer', 'bank', 'active');
 
-INSERT INTO system_settings (setting_key, setting_value) VALUES
-  ('min_agent_withdrawal', '0')
-ON DUPLICATE KEY UPDATE setting_key = setting_key;
+INSERT OR IGNORE INTO system_settings (setting_key, setting_value) VALUES
+  ('min_agent_withdrawal', '0');

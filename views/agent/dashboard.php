@@ -13,8 +13,8 @@ $q = function(string $sql, array $params = []) use ($pdo) {
 
 $totalUsers    = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ? AND status != 'deleted'", [$agentId]);
 $activeUsers   = (int)$q("SELECT COUNT(*) FROM users WHERE agent_id = ? AND status = 'active'", [$agentId]);
-$todaySms      = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND DATE(billed_at) = CURDATE()", [$agentId]);
-$monthlySms    = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND YEAR(billed_at)=YEAR(CURDATE()) AND MONTH(billed_at)=MONTH(CURDATE())", [$agentId]);
+$todaySms      = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND DATE(billed_at) = date('now')", [$agentId]);
+$monthlySms    = (int)$q("SELECT COUNT(*) FROM billing_events WHERE agent_id = ? AND strftime('%Y-%m', billed_at) = strftime('%Y-%m', 'now')", [$agentId]);
 // Earnings grouped by currency (CLI Ranges can pay in different currencies).
 $moneyByCurrency = function (string $column) use ($pdo, $agentId): string {
     try {

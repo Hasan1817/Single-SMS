@@ -14,8 +14,8 @@ $stats = [
     'agents' => (int)$pdo->query("SELECT COUNT(*) FROM agents")->fetchColumn(),
     'cli_ranges' => 0,
     'agent_withdraw_pending' => 0,
-    'sms_today' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE DATE(received_at) = CURDATE()")->fetchColumn(),
-    'sms_month' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE YEAR(received_at)=YEAR(CURDATE()) AND MONTH(received_at)=MONTH(CURDATE())")->fetchColumn(),
+    'sms_today' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE DATE(received_at) = date('now')")->fetchColumn(),
+    'sms_month' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE strftime('%Y-%m', received_at) = strftime('%Y-%m', 'now')")->fetchColumn(),
     'sms_total' => (int)$pdo->query("SELECT COUNT(*) FROM sms_messages")->fetchColumn(),
 ];
 
@@ -52,11 +52,11 @@ function sms_bar_chart(string $title, array $rows, string $labelKey, string $val
     echo '</svg></div></div>';
 }
 
-$daily = $pdo->query("SELECT DATE(received_at) AS d, COUNT(*) AS c FROM sms_messages WHERE received_at >= DATE_SUB(CURDATE(), INTERVAL 13 DAY) GROUP BY DATE(received_at) ORDER BY d ASC")->fetchAll();
+$daily = $pdo->query("SELECT DATE(received_at) AS d, COUNT(*) AS c FROM sms_messages WHERE received_at >= date('now', '-13 days') GROUP BY DATE(received_at) ORDER BY d ASC")->fetchAll();
 $byCountry = $pdo->query("SELECT c.name AS label, COUNT(*) AS c FROM sms_messages s JOIN countries c ON c.id=s.country_id GROUP BY s.country_id ORDER BY c DESC LIMIT 10")->fetchAll();
 $byOperator = $pdo->query("SELECT o.name AS label, COUNT(*) AS c FROM sms_messages s JOIN operators o ON o.id=s.operator_id GROUP BY s.operator_id ORDER BY c DESC LIMIT 10")->fetchAll();
 $byProvider = $pdo->query("SELECT p.name AS label, COUNT(*) AS c FROM sms_messages s JOIN providers p ON p.id=s.provider_id GROUP BY s.provider_id ORDER BY c DESC LIMIT 10")->fetchAll();
-$monthly = $pdo->query("SELECT DATE_FORMAT(billed_at,'%Y-%m') AS label, SUM(provider_rate) AS c FROM billing_events WHERE billed_at >= DATE_SUB(CURDATE(), INTERVAL 5 MONTH) GROUP BY label ORDER BY label ASC")->fetchAll();
+$monthly = $pdo->query("SELECT strftime('%Y-%m', billed_at) AS label, SUM(provider_rate) AS c FROM billing_events WHERE billed_at >= date('now', '-5 months') GROUP BY label ORDER BY label ASC")->fetchAll();
 $agentPerf = $pdo->query("SELECT a.name AS label, SUM(b.agent_margin) AS c FROM billing_events b JOIN agents a ON a.id=b.agent_id GROUP BY b.agent_id ORDER BY c DESC LIMIT 10")->fetchAll();
 
 renderAdminHeader('Super Admin Dashboard', 'dashboard');

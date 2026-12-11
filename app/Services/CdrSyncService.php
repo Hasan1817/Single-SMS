@@ -20,7 +20,7 @@ class CdrSyncService
             return $result;
         }
         $pdo = Database::getConnection();
-        $stmt = $pdo->prepare("INSERT IGNORE INTO provider_cdr (provider_id, provider_record_id, phone_number, sender_id, message_body, received_at, cdr_status, raw_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+        $stmt = $pdo->prepare("INSERT OR IGNORE INTO provider_cdr (provider_id, provider_record_id, phone_number, sender_id, message_body, received_at, cdr_status, raw_payload) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
         foreach ($list as $r) {
             if (!is_array($r)) {
                 $result['skipped']++;

@@ -12,7 +12,7 @@ try {
     $pdo->query("SELECT 1 FROM cli_ranges LIMIT 1");
 } catch (Throwable $e) {
     $tableReady = false;
-    $err = 'CLI Ranges are not available yet. Please ask the Super Admin to re-import database/database.sql once.';
+    $err = 'CLI Ranges are not available yet.';
 }
 
 if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,7 +27,7 @@ if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $upsert = $pdo->prepare("
             INSERT INTO agent_range_rates (agent_id, cli_range_id, user_rate)
             VALUES (?, ?, ?)
-            ON DUPLICATE KEY UPDATE user_rate = VALUES(user_rate)
+            ON CONFLICT(agent_id, cli_range_id) DO UPDATE SET user_rate = excluded.user_rate
         ");
         foreach ($rates as $rangeId => $rateRaw) {
             $rangeId = (int)$rangeId;

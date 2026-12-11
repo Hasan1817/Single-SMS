@@ -33,7 +33,7 @@ $byOperator = $pdo->query("SELECT c.name AS country, o.name AS operator, COUNT(*
 $byProvider = $pdo->query("SELECT p.name AS provider, COUNT(*) AS sms_cnt, SUM(b.provider_rate) AS p_rev, SUM(b.platform_margin) AS p_margin FROM billing_events b JOIN providers p ON p.id=b.provider_id GROUP BY b.provider_id ORDER BY p_rev DESC")->fetchAll();
 $byCountry = $pdo->query("SELECT c.name AS country, COUNT(*) AS sms_cnt, SUM(b.provider_rate) AS p_rev, SUM(b.platform_margin) AS p_margin FROM billing_events b JOIN operators o ON o.id=b.operator_id JOIN countries c ON c.id=o.country_id GROUP BY c.id ORDER BY p_rev DESC")->fetchAll();
 $byAgent = $pdo->query("SELECT a.name AS agent, COUNT(*) AS sms_cnt, SUM(b.agent_rate) AS a_alloc, SUM(b.agent_margin) AS a_margin FROM billing_events b JOIN agents a ON a.id=b.agent_id GROUP BY b.agent_id ORDER BY a_alloc DESC")->fetchAll();
-$monthly = $pdo->query("SELECT DATE_FORMAT(billed_at,'%Y-%m') AS month, COUNT(*) AS sms_cnt, SUM(provider_rate) AS p_rev, SUM(platform_margin) AS p_margin FROM billing_events GROUP BY month ORDER BY month DESC LIMIT 12")->fetchAll();
+$monthly = $pdo->query("SELECT strftime('%Y-%m', billed_at) AS month, COUNT(*) AS sms_cnt, SUM(provider_rate) AS p_rev, SUM(platform_margin) AS p_margin FROM billing_events GROUP BY month ORDER BY month DESC LIMIT 12")->fetchAll();
 try { $recon = ReconciliationService::summary(); } catch (Throwable $e) { $recon = ['pending' => 0, 'provider_cdr' => 0, 'internal_sms' => 0, 'provider_only' => 0, 'internal_only' => 0, 'quarantined' => 0]; }
 
 renderAdminHeader('Financial Reports', 'reports');
