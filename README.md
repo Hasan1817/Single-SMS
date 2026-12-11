@@ -161,7 +161,11 @@ php smpp/smpp_server.php            # port from Admin settings
 php smpp/smpp_server.php --port=2775
 ```
 
-- **VPS (recommended)**: keep it alive with systemd or supervisor, e.g.
+- **VPS (recommended)**: on AlmaLinux run the ready installer once as
+  root — it creates the systemd service (auto-start on boot, auto-restart),
+  opens the port in firewalld and labels it for SELinux:
+  `bash deploy/install-smpp-service.sh /www/wwwroot/your-domain.com 2775`.
+  On other systems keep it alive with systemd or supervisor, e.g.
   a systemd unit with `ExecStart=/usr/bin/php /path/to/smpp/smpp_server.php`,
   `Restart=always`, and open the port in the firewall. The Admin SMPP page
   shows whether the server is running, each connection's last connect
