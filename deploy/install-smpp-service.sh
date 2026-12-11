@@ -25,12 +25,9 @@ if [ ! -f "$APP_DIR/smpp/smpp_server.php" ]; then
   exit 1
 fi
 
-# Find PHP (panel installs keep their own PHP builds).
+# Find PHP (panel installs keep their own PHP builds; take the newest).
 if [ -z "$PHP_BIN" ]; then
-  for candidate in /www/server/php/83/bin/php /www/server/php/82/bin/php \
-                   /www/server/php/81/bin/php /www/server/php/80/bin/php; do
-    if [ -x "$candidate" ]; then PHP_BIN="$candidate"; break; fi
-  done
+  PHP_BIN="$(ls /www/server/php/*/bin/php 2>/dev/null | sort -V | tail -1)"
 fi
 if [ -z "$PHP_BIN" ]; then PHP_BIN="$(command -v php || true)"; fi
 if [ -z "$PHP_BIN" ] || [ ! -x "$PHP_BIN" ]; then
