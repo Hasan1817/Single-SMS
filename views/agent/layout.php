@@ -20,6 +20,7 @@ function renderAgentHeader(string $pageTitle, string $active): void
     ];
     $nav = [
         ['dashboard', '/agent/dashboard', 'Dashboard',             'grid'],
+        ['terminal',  '/agent/terminal',  'Live Terminal',         'term'],
         ['users',     '/agent/users',     'Users & OTP Rates',     'users'],
         ['payments',  '/agent/payments',  'Payment Management',    'wallet'],
         ['cli-ranges', '/agent/cli-ranges', 'CLI Range Rates',      'list'],

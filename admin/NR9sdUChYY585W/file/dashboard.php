@@ -30,6 +30,23 @@ try {
     // Older database without the new tables yet.
 }
 
+// Danger SMS: received on numbers no user had collected. Their balance
+// belongs to the Admin/platform only (see the Danger SMS section).
+$dangerCount = 0;
+$dangerBalance = '$0.0000';
+try {
+    $dangerCount = (int)$pdo->query("SELECT COUNT(*) FROM sms_messages WHERE is_danger = 1")->fetchColumn();
+    $parts = [];
+    foreach ($pdo->query("SELECT COALESCE(danger_currency, '$') AS sym, COALESCE(SUM(danger_amount), 0) AS total FROM sms_messages WHERE is_danger = 1 GROUP BY sym ORDER BY sym ASC")->fetchAll() as $row) {
+        if ((float)$row['total'] != 0.0) {
+            $parts[] = $row['sym'] . number_format((float)$row['total'], 4);
+        }
+    }
+    if ($parts) $dangerBalance = implode(' · ', $parts);
+} catch (Throwable $e) {
+    // Older database without the Danger columns yet.
+}
+
 function sms_bar_chart(string $title, array $rows, string $labelKey, string $valueKey, bool $money = false): void
 {
     $max = 0.0;
@@ -74,7 +91,10 @@ renderAdminHeader('Super Admin Dashboard', 'dashboard');
   <div class="card"><div class="stat-label">Provider Revenue</div><div class="stat-val">$<?= number_format((float)$rev['provider_rev'], 4) ?></div></div>
   <div class="card"><div class="stat-label">Agent Allocation</div><div class="stat-val">$<?= number_format((float)$rev['agent_alloc'], 4) ?></div></div>
   <div class="card"><div class="stat-label">Platform Gross Margin</div><div class="stat-val">$<?= number_format((float)$rev['platform_margin'], 4) ?></div></div>
+  <div class="card"><div class="stat-label">Danger SMS (Admin only)</div><div class="stat-val"><?= number_format($dangerCount) ?></div></div>
+  <div class="card"><div class="stat-label">Danger Balance (Admin)</div><div class="stat-val"><?= Security::e($dangerBalance) ?></div></div>
 </div>
+<?php require __DIR__ . '/../../../views/partials/live_terminal.php'; ?>
 <?php
 sms_bar_chart('Daily SMS (last 14 days)', $daily, 'd', 'c');
 sms_bar_chart('Country-wise SMS', $byCountry, 'label', 'c');

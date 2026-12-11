@@ -61,6 +61,8 @@ renderUserHeader('Dashboard', 'dashboard');
   <div id="myNumbersInfo" style="text-align:center;color:var(--muted);font-size:13px;margin-top:8px;"></div>
 </div>
 
+<?php require __DIR__ . '/../partials/live_terminal.php'; ?>
+
 <script>
 const CSRF = <?= json_encode($csrf) ?>;
 const countryEl = document.getElementById('countrySelect');

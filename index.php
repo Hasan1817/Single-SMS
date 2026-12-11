@@ -112,6 +112,7 @@ if (str_starts_with($route, $adminBase . '/')) {
         'operators'       => 'operators.php',
         'numbers'         => 'numbers.php',
         'sms-monitor'     => 'sms_monitor.php',
+        'danger'          => 'danger.php',
         'reports'         => 'reports.php',
         'payments-config' => 'payments_config.php',
         'settings'        => 'settings.php',
@@ -134,6 +135,7 @@ if (str_starts_with($route, 'agent/')) {
     if ($sub === 'withdrawals') { require __DIR__ . '/views/agent/withdrawals.php'; exit; }
     if ($sub === 'profile')   { require __DIR__ . '/views/agent/profile.php'; exit; }
     if ($sub === 'security')  { require __DIR__ . '/views/agent/security.php'; exit; }
+    if ($sub === 'terminal')  { require __DIR__ . '/views/user/terminal.php'; exit; }
     http_response_code(404); exit('404 - Not Found');
 }
 
@@ -164,6 +166,59 @@ if ($route === 'api/theme' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') 
         // Older database without the column: session + cookie still apply.
     }
     echo json_encode(['ok' => true, 'theme' => $theme]);
+    exit;
+}
+
+// ===== LIVE TERMINAL (any logged-in role: user / agent / admin) =====
+// The latest 10 SMS received into user accounts across the whole panel,
+// same feed in every account. Number and OTP are masked server-side:
+// only the last two digits are hidden behind **, so the full number/OTP
+// never reaches another account. Danger SMS never appear here.
+if ($route === 'api/live-terminal') {
+    header('Content-Type: application/json');
+    $role = $_SESSION['auth_role'] ?? '';
+    $uid  = (int)($_SESSION['auth_id'] ?? 0);
+    if (!in_array($role, ['user', 'agent', 'admin'], true) || $uid <= 0) {
+        http_response_code(401);
+        echo json_encode(['ok' => false, 'message' => 'Not logged in']);
+        exit;
+    }
+    $maskLast2 = static function (?string $value): string {
+        $value = (string)$value;
+        $len = strlen($value);
+        if ($len === 0) return '------';
+        if ($len <= 2) return str_repeat('*', $len);
+        return substr($value, 0, $len - 2) . '**';
+    };
+    try {
+        $rows = Database::getConnection()->query("
+            SELECT s.id, s.phone_number, s.extracted_otp, s.sender_id, s.received_at,
+                   c.name AS country_name, r.name AS range_name, o.name AS operator_name
+            FROM sms_messages s
+            LEFT JOIN countries c ON c.id = s.country_id
+            LEFT JOIN operators o ON o.id = s.operator_id
+            LEFT JOIN numbers n ON n.id = s.number_id
+            LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
+            WHERE s.attribution_status = 'matched'
+            ORDER BY s.id DESC
+            LIMIT 10
+        ")->fetchAll();
+    } catch (Throwable $e) {
+        $rows = [];
+    }
+    $items = [];
+    foreach ($rows as $r) {
+        $items[] = [
+            'id'          => (int)$r['id'],
+            'platform'    => $r['sender_id'] ?: 'SMS',
+            'number'      => $maskLast2($r['phone_number']),
+            'otp'         => $maskLast2($r['extracted_otp']),
+            'country'     => $r['country_name'] ?: '',
+            'range'       => $r['range_name'] ?: ($r['operator_name'] ?: ''),
+            'received_at' => $r['received_at'],
+        ];
+    }
+    echo json_encode(['ok' => true, 'items' => $items]);
     exit;
 }
 

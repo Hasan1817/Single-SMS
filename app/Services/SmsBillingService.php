@@ -157,4 +157,68 @@ class SmsBillingService
             return false;
         }
     }
+
+    /**
+     * Danger SMS billing.
+     *
+     * An SMS that arrives on a number no user had collected (it was still
+     * in the Admin's stock, or its reservation had already ended), or on
+     * an unknown number, never goes to a User or Agent account. It is
+     * marked as Danger SMS for the Admin Danger section, and when the
+     * number is ours the full provider rate is credited to the
+     * Admin/platform balance only — no Agent or User share.
+     */
+    public static function billDangerSms(int $smsMessageId): bool
+    {
+        $pdo = Database::getConnection();
+
+        try {
+            Database::beginImmediate($pdo);
+
+            $stmt = $pdo->prepare("
+                SELECT s.id, s.number_id, s.attribution_status, s.danger_amount,
+                       o.provider_rate, r.currency_symbol
+                FROM sms_messages s
+                LEFT JOIN numbers n ON n.id = s.number_id
+                LEFT JOIN operators o ON o.id = COALESCE(s.operator_id, n.operator_id)
+                LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
+                WHERE s.id = ?
+                LIMIT 1
+            ");
+            $stmt->execute([$smsMessageId]);
+            $row = $stmt->fetch();
+
+            if (!$row || $row['attribution_status'] === 'matched' || $row['danger_amount'] !== null) {
+                Database::rollBackTx($pdo);
+                return false;
+            }
+
+            if ($row['number_id'] !== null && $row['provider_rate'] !== null) {
+                $amount = round((float)$row['provider_rate'], 6);
+                $currency = $row['currency_symbol'] ?: '$';
+                $pdo->prepare(
+                    "UPDATE sms_messages SET is_danger = 1, danger_amount = ?, danger_currency = ? WHERE id = ?"
+                )->execute([$amount, $currency, $row['id']]);
+                if ($amount > 0) {
+                    $pdo->prepare(
+                        "INSERT INTO financial_ledger (account_type, account_id, entry_type, amount, reference_type, reference_id, description)
+                         VALUES ('platform', 0, 'credit', ?, 'danger_sms', ?, ?)"
+                    )->execute([$amount, $row['id'], "Danger SMS #{$row['id']} (Admin balance)"]);
+                }
+            } else {
+                // Unknown number: visible in the Danger section, no balance.
+                $pdo->prepare(
+                    "UPDATE sms_messages SET is_danger = 1, danger_amount = 0, danger_currency = NULL WHERE id = ?"
+                )->execute([$row['id']]);
+            }
+
+            Database::commitTx($pdo);
+            return true;
+        } catch (Throwable $e) {
+            if (Database::inTx()) {
+                Database::rollBackTx($pdo);
+            }
+            return false;
+        }
+    }
 }

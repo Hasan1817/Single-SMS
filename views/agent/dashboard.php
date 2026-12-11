@@ -57,4 +57,5 @@ renderAgentHeader('Agent Dashboard', 'dashboard');
   <div class="card"><div class="stat-label">Pending Payments</div><div class="stat-val"><?= $pendingPay ?></div></div>
   <div class="card"><div class="stat-label">Total Paid to Users</div><div class="stat-val">$<?= number_format($approvedPay, 4) ?></div></div>
 </div>
+<?php require __DIR__ . '/../partials/live_terminal.php'; ?>
 <?php renderAgentFooter(); ?>

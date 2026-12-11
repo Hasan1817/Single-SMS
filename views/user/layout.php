@@ -26,7 +26,7 @@ function renderUserHeader(string $pageTitle, string $active): void
     ];
     $nav = [
         ['dashboard',     '/dashboard',     'Dashboard',       'grid'],
-        ['terminal',      '/terminal',      'Global Terminal', 'term'],
+        ['terminal',      '/terminal',      'Live Terminal',   'term'],
         ['profile',       '/profile',       'Profile',         'user'],
         ['bank',          '/bank',          'Bank / Payment',  'card'],
         ['transactions',  '/transactions',  'Transactions',    'list'],

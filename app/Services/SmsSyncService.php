@@ -111,9 +111,13 @@ class SmsSyncService
 
         $smsId = (int)$pdo->lastInsertId();
 
-        // Matched হলে সাথে সাথে Billing ট্রিগার করা
+        // Matched হলে সাথে সাথে Billing ট্রিগার করা।
+        // User সংগ্রহ করেনি এমন নম্বরে (বা অজানা নম্বরে) SMS এলে সেটা
+        // Danger SMS — শুধু Admin Danger সেকশনে দেখাবে, ব্যালেন্স শুধু Admin-এর।
         if ($status === 'matched') {
             SmsBillingService::billSms($smsId);
+        } else {
+            SmsBillingService::billDangerSms($smsId);
         }
 
         return true;

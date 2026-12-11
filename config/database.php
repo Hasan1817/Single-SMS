@@ -16,7 +16,7 @@ require_once __DIR__ . '/env.php';
 class Database
 {
     /** Bump when database/database.sql gains tables/columns. */
-    private const SCHEMA_VERSION = 1;
+    private const SCHEMA_VERSION = 2;
 
     private static ?PDO $instance = null;
     private static int $txDepth = 0;
@@ -86,6 +86,9 @@ class Database
         // safe on a brand-new file and on an existing database alike.
         $pdo->exec($sql);
         self::ensureColumns($pdo);
+        if ($version < 2) {
+            self::backfillDangerSms($pdo);
+        }
         $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
     }
 
@@ -143,6 +146,11 @@ class Database
             'agent_payment_requests' => [
                 'payment_details' => 'TEXT NULL DEFAULT NULL',
             ],
+            'sms_messages' => [
+                'is_danger' => 'INTEGER NOT NULL DEFAULT 0',
+                'danger_amount' => 'NUMERIC NULL DEFAULT NULL',
+                'danger_currency' => 'TEXT NULL DEFAULT NULL',
+            ],
         ];
         foreach ($wanted as $table => $columns) {
             foreach ($columns as $column => $definition) {
@@ -161,6 +169,42 @@ class Database
             } catch (Throwable $e) {
                 // Duplicate values from an older file: login still works
                 // without the index; never block startup over it.
+            }
+        }
+    }
+
+    /**
+     * One-time upgrade (schema v2): SMS that arrived on a number no user
+     * had collected — or on an unknown number — become Danger SMS. When
+     * the number is ours, the full provider rate is credited once to the
+     * Admin/platform balance (financial_ledger), with no Agent/User share.
+     */
+    private static function backfillDangerSms(PDO $pdo): void
+    {
+        $rows = $pdo->query("
+            SELECT s.id, s.number_id, o.provider_rate, r.currency_symbol
+            FROM sms_messages s
+            LEFT JOIN numbers n ON n.id = s.number_id
+            LEFT JOIN operators o ON o.id = COALESCE(s.operator_id, n.operator_id)
+            LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
+            WHERE s.attribution_status != 'matched' AND s.danger_amount IS NULL
+        ")->fetchAll();
+        $upd = $pdo->prepare(
+            "UPDATE sms_messages SET is_danger = 1, danger_amount = ?, danger_currency = ? WHERE id = ?"
+        );
+        $led = $pdo->prepare(
+            "INSERT INTO financial_ledger (account_type, account_id, entry_type, amount, reference_type, reference_id, description)
+             VALUES ('platform', 0, 'credit', ?, 'danger_sms', ?, ?)"
+        );
+        foreach ($rows as $row) {
+            if ($row['number_id'] !== null && $row['provider_rate'] !== null) {
+                $amount = round((float)$row['provider_rate'], 6);
+                $upd->execute([$amount, $row['currency_symbol'] ?: '$', $row['id']]);
+                if ($amount > 0) {
+                    $led->execute([$amount, $row['id'], "Danger SMS #{$row['id']} (Admin balance)"]);
+                }
+            } else {
+                $upd->execute([0, null, $row['id']]);
             }
         }
     }

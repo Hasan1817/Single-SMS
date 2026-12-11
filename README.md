@@ -115,6 +115,27 @@ change.
   "a minute ago", ...), and the reservation status. The list is
   paginated, 20 per page, with "Showing X to Y of Z records."
 
+## Live Terminal + Danger SMS (Admin)
+
+- **Live Terminal** (Admin, Agent and User dashboards, plus the User/Agent
+  Live Terminal page): the latest **10 SMS** received into user accounts
+  across the whole panel, updating in real time every few seconds. Each
+  line shows the **platform** (sender, e.g. WhatsApp), the number and OTP
+  with the **last two digits masked** (`+9921789693**`, `6692**` — masking
+  happens on the server, so full numbers/OTPs never reach another
+  account), and the **country / CLI Range**. When no SMS has been received
+  yet, the terminal stays empty.
+- **Danger SMS** (Admin → Danger SMS): an SMS that arrives on a number no
+  user had collected (still in Admin stock, or its reservation had already
+  ended), or on an unknown number, never goes to a User or Agent account.
+  It appears only in the Admin Danger section, and when the number is
+  ours the **full provider rate is credited to the Admin balance only**
+  (no Agent/User share; recorded in the financial ledger as
+  `danger_sms`). Unknown-number SMS are listed with no amount. The Admin
+  dashboard shows the Danger SMS count and Danger Balance. Existing
+  quarantined/unmatched SMS are converted and credited automatically on
+  upgrade.
+
 ## Roles: who sees what
 
 - **Super Admin** sees NO user information — no user lists, no total user

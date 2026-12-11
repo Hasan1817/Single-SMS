@@ -205,9 +205,17 @@ CREATE TABLE IF NOT EXISTS sms_messages (
   received_at TEXT NOT NULL,
   attribution_status TEXT NOT NULL DEFAULT 'unmatched' CHECK (attribution_status IN ('matched','quarantined','unmatched')),
   is_billed INTEGER NOT NULL DEFAULT 0,
+  -- Danger SMS: received on a number no user had collected (or an unknown
+  -- number). Shown only in the Admin Danger section; when the number is
+  -- ours, danger_amount (the full provider rate) is credited to the
+  -- Admin/platform balance only — no Agent or User share.
+  is_danger INTEGER NOT NULL DEFAULT 0,
+  danger_amount NUMERIC NULL DEFAULT NULL,
+  danger_currency TEXT NULL DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (message_hash)
 );
+CREATE INDEX IF NOT EXISTS idx_sms_danger ON sms_messages (is_danger, id);
 CREATE INDEX IF NOT EXISTS idx_sms_alloc_received ON sms_messages (allocation_id, received_at);
 CREATE INDEX IF NOT EXISTS idx_sms_received ON sms_messages (received_at);
 CREATE INDEX IF NOT EXISTS idx_sms_country_received ON sms_messages (country_id, received_at);
