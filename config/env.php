@@ -37,8 +37,13 @@ function sms_env_load(string $path): void
         if (strlen($val) >= 2 && (($val[0] === '"' && $val[-1] === '"') || ($val[0] === "'" && $val[-1] === "'"))) {
             $val = substr($val, 1, -1);
         }
-        if (getenv($key) === false && !isset($_ENV[$key])) {
-            putenv($key . '=' . $val);
+        $existing = function_exists('getenv') ? getenv($key) : false;
+        if ($existing === false && !isset($_ENV[$key])) {
+            // Some panel PHP builds disable putenv(); $_ENV/$_SERVER are
+            // enough for sms_env() below, so this is best-effort only.
+            if (function_exists('putenv')) {
+                putenv($key . '=' . $val);
+            }
             $_ENV[$key] = $val;
             $_SERVER[$key] = $val;
         }
@@ -47,7 +52,7 @@ function sms_env_load(string $path): void
 
 function sms_env(string $key, ?string $default = null): ?string
 {
-    $v = getenv($key);
+    $v = function_exists('getenv') ? getenv($key) : false;
     if ($v === false || $v === '') {
         $v = $_ENV[$key] ?? $_SERVER[$key] ?? null;
     }
