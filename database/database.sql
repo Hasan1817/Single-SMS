@@ -535,4 +535,6 @@ CREATE INDEX IF NOT EXISTS idx_smpp_logs_account ON smpp_connection_logs (smpp_a
 INSERT OR IGNORE INTO system_settings (setting_key, setting_value) VALUES
   ('min_agent_withdrawal', '0'),
   ('smpp_host', ''),
-  ('smpp_port', '2775');
+  ('smpp_port', '2775'),
+  ('site_logo', ''),
+  ('site_favicon', '');

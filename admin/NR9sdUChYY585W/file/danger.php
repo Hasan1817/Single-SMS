@@ -51,11 +51,6 @@ renderAdminHeader('Danger SMS', 'danger');
     <h3 style="font-size:16px;margin:0;">Danger SMS</h3>
     <span class="live-dot">Admin only</span>
   </div>
-  <p style="color:var(--muted);font-size:13px;margin-bottom:14px;">
-    SMS received on numbers no user had collected (still in Admin stock, or the reservation had already ended),
-    plus SMS on unknown numbers. These never go to a User or Agent account — when the number is ours,
-    the full provider rate is credited to the Admin balance only.
-  </p>
   <div class="table-wrap">
     <table>
       <thead><tr><th>Platform</th><th>Number</th><th>OTP</th><th>Country / CLI Range</th><th>Admin Amount</th><th>Received (UTC)</th></tr></thead>

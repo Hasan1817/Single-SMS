@@ -190,7 +190,6 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
             <option value="<?= (int)$rg['id'] ?>"><?= Security::e($rg['country_name']) ?> — <?= Security::e($rg['name']) ?> (<?= Security::e($rg['prefix']) ?>, <?= Security::e($rg['currency_symbol']) ?><?= number_format((float)$rg['agent_rate'], 4) ?>/SMS)</option>
           <?php endforeach; ?>
         </select>
-        <?php if (!$ranges): ?><small style="color:var(--muted);">No active CLI Range yet — create one in CLI Ranges first.</small><?php endif; ?>
       </div>
       <div>
         <label>TXT File *</label>

@@ -43,12 +43,13 @@ function renderUserHeader(string $pageTitle, string $active): void
 <link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
 <link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
 <script>window.APP_BASE_PATH = <?= json_encode(APP_BASE_PATH) ?>;</script>
+<?= favicon_link_html() ?>
 </head>
 <body class="user-app">
   <header class="header">
     <div class="h-left">
       <button class="burger" onclick="toggleDrawer()" aria-label="Open menu"><?= $ic['menu'] ?></button>
-      <a href="<?= app_url('/dashboard') ?>" class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></a>
+      <a href="<?= app_url('/dashboard') ?>" class="brand"><?= brand_mark_html($ic['chat']) ?><span class="brand-name">SMS <span class="accent">MONSTER</span></span></a>
     </div>
     <div class="h-right">
       <button type="button" class="icon-btn theme-toggle" onclick="toggleTheme()" aria-label="Change background color" title="Change background color"><?= $ic['sun'] ?><?= $ic['moon'] ?><span class="icon-label theme-label"><?= app_theme() === 'dark' ? 'Dark' : 'White' ?></span></button>
@@ -59,7 +60,7 @@ function renderUserHeader(string $pageTitle, string $active): void
 
   <div class="drawer-backdrop" id="drawerBg" onclick="toggleDrawer()"></div>
   <nav class="drawer" id="userDrawer" aria-label="Main menu">
-    <div class="drawer-brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
+    <div class="drawer-brand"><?= brand_mark_html($ic['chat']) ?><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
     <?php foreach ($nav as [$key, $href, $label, $icon]): ?>
     <a href="<?= app_url($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>
     <?php endforeach; ?>

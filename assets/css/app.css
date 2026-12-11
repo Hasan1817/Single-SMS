@@ -111,6 +111,8 @@ a:hover { color: #67e8f9; }
   background: var(--blue); color: #fff;
 }
 .brand-mark svg { width: 18px; height: 18px; }
+.brand-logo { height: 36px; width: auto; max-width: 160px; object-fit: contain; flex: 0 0 auto; }
+.auth-card .brand .brand-logo { height: 56px; max-width: 220px; margin-bottom: 12px; }
 .brand-name { font-weight: 800; letter-spacing: 0.06em; color: var(--text); }
 .brand-name .accent { color: var(--cyan); }
 

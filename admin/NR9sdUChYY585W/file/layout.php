@@ -50,11 +50,12 @@ function renderAdminHeader(string $pageTitle, string $activeMenu): void
 <link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
 <link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
 <script>window.APP_BASE_PATH = <?= json_encode(APP_BASE_PATH) ?>;</script>
+<?= favicon_link_html() ?>
 </head>
 <body class="panel-app">
   <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
   <aside class="sidebar" id="adminSidebar">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><?= $ic['chat'] ?></span><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
+    <div class="brand"><?= brand_mark_html($ic['chat']) ?><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
     <nav class="nav" aria-label="Admin menu">
       <?php foreach ($nav as [$key, $path, $label, $icon]): ?>
       <a href="<?= $base . $path ?>" class="<?= $activeMenu === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>

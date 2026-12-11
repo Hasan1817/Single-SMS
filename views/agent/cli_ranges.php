@@ -80,7 +80,6 @@ renderAgentHeader('CLI Range Rates', 'cli-ranges');
 <?php if ($tableReady): ?>
 <div class="card">
   <h3 style="margin-bottom:6px;">Set User Rate per CLI Range</h3>
-  <p style="color:var(--muted);font-size:13px;margin-bottom:14px;">For each CLI Range, set how much your users earn for every billable SMS received on a number in that range. The amount is in the range's currency and cannot be higher than your Agent rate. If you leave a range unset, your users earn their normal OTP rate instead.</p>
   <form method="POST">
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <div class="table-wrap">

@@ -88,7 +88,6 @@ renderAdminHeader('Payment Configuration', 'payments_config');
 
 <div class="card">
   <h3 style="margin-bottom:12px;">Minimum Agent Withdrawal</h3>
-  <p style="color:var(--muted);font-size:13px;margin-bottom:10px;">Agents cannot withdraw below this amount. Set 0 for no minimum.</p>
   <form method="POST" style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <input type="hidden" name="action" value="save_min_agent_withdrawal">
@@ -115,7 +114,6 @@ renderAdminHeader('Payment Configuration', 'payments_config');
     </div>
 
     <h4 style="margin:16px 0 8px;">Custom Fields (boxes the Agent/User must fill)</h4>
-    <p style="color:var(--muted);font-size:12.5px;margin-bottom:10px;">Leave empty to use the standard fields for the selected type. Add your own boxes here if you want different fields.</p>
     <div id="fieldRows"></div>
     <button type="button" class="btn btn-outline" id="addFieldBtn" style="margin-top:6px;">+ Add Field Box</button>
     <br>

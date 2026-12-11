@@ -188,7 +188,6 @@ renderAgentHeader('User Management & Rates', 'users');
       <div><label>WhatsApp Number</label><input name="whatsapp_number" placeholder="+880..."></div>
       <div><label>OTP Rate (Max $<?= number_format($maxAgentRate, 4) ?>) *</label><input type="number" step="0.0001" name="otp_rate" placeholder="0.0070" required></div>
     </div>
-    <p style="color:var(--muted);font-size:13px;margin-top:10px;">The user logs in with this <strong>Username (or Email) + Password</strong>. Share them with the user after creating the account.</p>
     <button class="btn btn-primary" style="margin-top:14px;">Create User</button>
   </form>
 </div>

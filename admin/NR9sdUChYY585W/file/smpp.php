@@ -115,14 +115,6 @@ renderAdminHeader('SMPP Connections', 'smpp');
       <span style="color:#f87171;font-weight:700;font-size:13px;">Not running on port <?= $smppPort ?></span>
     <?php endif; ?>
   </div>
-  <p style="color:var(--muted);font-size:13px;margin-bottom:14px;">
-    This is the connection point other companies connect to. Create a System ID (username) + password below,
-    give the connection information to the company, and they connect their system to yours.
-    After that, every SMS that arrives on the allocated numbers in their system comes into this system
-    automatically — user account, billing, Danger and Live Terminal all work by themselves.
-    The SMPP server program (<code>php smpp/smpp_server.php</code>) must stay running on the server;
-    on shared hosting it usually cannot run, a VPS is needed.
-  </p>
   <form method="post" style="display:grid;grid-template-columns:1fr 160px auto;gap:12px;align-items:end;">
     <input type="hidden" name="_csrf" value="<?= Security::e(Security::csrfToken()) ?>">
     <input type="hidden" name="action" value="save_server">
@@ -171,7 +163,6 @@ renderAdminHeader('SMPP Connections', 'smpp');
     <button type="submit" class="btn-primary">Create Connection</button>
   </form>
   <?php if (!$providers): ?>
-  <p style="color:var(--muted);font-size:13px;margin-top:10px;">First add the company under Providers &amp; API, then create its SMPP connection here.</p>
   <?php endif; ?>
 </div>
 

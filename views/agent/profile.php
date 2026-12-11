@@ -35,6 +35,6 @@ renderAgentHeader('Agent Profile', 'profile');
 <div><label>Email (fixed)</label><input value="<?= Security::e($a['email']) ?>" disabled></div>
 <div><label>Telegram Username</label><input name="telegram_username" value="<?= Security::e($a['telegram_username'] ?? '') ?>"></div>
 <div><label>WhatsApp Number</label><input name="whatsapp_number" value="<?= Security::e($a['whatsapp_number'] ?? '') ?>"></div>
-<div><label>Minimum User Withdrawal ($)</label><input type="number" step="0.000001" min="0" name="min_user_withdrawal" value="<?= Security::e(number_format((float)($a['min_user_withdrawal'] ?? 0), 4, '.', '')) ?>"><small style="color:var(--muted);">Your users cannot withdraw below this amount. Set 0 for no minimum.</small></div>
+<div><label>Minimum User Withdrawal ($)</label><input type="number" step="0.000001" min="0" name="min_user_withdrawal" value="<?= Security::e(number_format((float)($a['min_user_withdrawal'] ?? 0), 4, '.', '')) ?>"></div>
 </div><button class="btn btn-primary" style="margin-top:14px;">Save Profile</button></form></div>
 <?php renderAgentFooter(); ?>

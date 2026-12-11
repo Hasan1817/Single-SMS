@@ -72,7 +72,7 @@ if (($_GET['format'] ?? '') === 'pdf') {
 <body>
   <div class="inv-box">
     <div class="top">
-      <div class="brand"><h1>SMS <span>MONSTER</span></h1><small>IPRN &amp; Traffic Management Platform</small></div>
+      <div class="brand"><h1>SMS <span>MONSTER</span></h1></div>
       <div class="inv-meta">
         <div class="inv-word">INVOICE</div>
         <div class="inv-no"><?= Security::e($inv['invoice_number']) ?></div>

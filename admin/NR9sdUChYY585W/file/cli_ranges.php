@@ -98,7 +98,6 @@ renderAdminHeader('CLI Ranges', 'cli-ranges');
 <?php if ($tableReady): ?>
 <div class="card">
   <h3 style="margin-bottom:6px;"><?= $editRange ? 'Edit CLI Range' : 'Create CLI Range' ?></h3>
-  <p style="color:var(--muted);font-size:13px;margin-bottom:14px;">Create a range for a country with your own custom name. Set the currency symbol and the price rate paid to Agents for each billable SMS received on a number in this range.</p>
   <form method="POST">
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <input type="hidden" name="action" value="save_range">

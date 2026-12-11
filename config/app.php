@@ -41,6 +41,59 @@ function app_theme(): string
     return ($theme === 'dark') ? 'dark' : 'light';
 }
 
+// Site branding set by the Super Admin (Admin -> Settings -> Logo & Icon).
+// Stored in system_settings; files live in uploads/branding/.
+function site_setting(string $key): string
+{
+    static $cache = [];
+    if (array_key_exists($key, $cache)) {
+        return $cache[$key];
+    }
+    $value = '';
+    try {
+        if (class_exists('Database')) {
+            $stmt = Database::getConnection()->prepare(
+                "SELECT setting_value FROM system_settings WHERE setting_key = ? LIMIT 1"
+            );
+            $stmt->execute([$key]);
+            $value = (string)($stmt->fetchColumn() ?: '');
+        }
+    } catch (Throwable $e) {
+        $value = '';
+    }
+    return $cache[$key] = $value;
+}
+
+function site_logo_url(): ?string
+{
+    $file = site_setting('site_logo');
+    return $file !== '' ? app_url('/uploads/branding/' . $file) : null;
+}
+
+function site_favicon_url(): ?string
+{
+    $file = site_setting('site_favicon');
+    return $file !== '' ? app_url('/uploads/branding/' . $file) : null;
+}
+
+// Logo image when the Admin set one, otherwise the default brand mark.
+function brand_mark_html(string $fallbackSvg): string
+{
+    $logo = site_logo_url();
+    if ($logo !== null) {
+        return '<img class="brand-logo" src="' . htmlspecialchars($logo, ENT_QUOTES, 'UTF-8') . '" alt="">';
+    }
+    return '<span class="brand-mark" aria-hidden="true">' . $fallbackSvg . '</span>';
+}
+
+function favicon_link_html(): string
+{
+    $icon = site_favicon_url();
+    return $icon !== null
+        ? '<link rel="icon" href="' . htmlspecialchars($icon, ENT_QUOTES, 'UTF-8') . '">'
+        : '';
+}
+
 ini_set('session.cookie_httponly', '1');
 ini_set('session.use_only_cookies', '1');
 ini_set('session.cookie_samesite', 'Strict');

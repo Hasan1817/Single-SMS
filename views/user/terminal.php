@@ -20,7 +20,4 @@ if ($isAgent) {
 }
 ?>
 <?php require __DIR__ . '/../partials/live_terminal.php'; ?>
-<p style="color:var(--muted);font-size:13px;text-align:center;">
-  Latest 10 SMS received across the panel, live. Number and OTP last two digits are hidden for safety.
-</p>
 <?php $isAgent ? renderAgentFooter() : renderUserFooter(); ?>

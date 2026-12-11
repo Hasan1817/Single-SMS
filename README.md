@@ -89,6 +89,14 @@ change.
   withdrawal for his own users (Agent → Profile). Nobody can withdraw
   below their minimum.
 
+## Logo & Icon (Admin)
+
+Admin → Settings → **Logo & Icon**: upload the site logo and favicon
+(PNG/JPG/WEBP/GIF, icon also ICO, max 2 MB) or remove them. They show
+on the login page, setup page and every dashboard; files are stored in
+`uploads/branding/`, settings in the database (`site_logo`,
+`site_favicon`).
+
 ## One login for everyone
 
 There is a **single login page** (`/login`, also the home page).
