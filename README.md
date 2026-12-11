@@ -181,6 +181,24 @@ incoming SMS), `enquire_link`, `unbind`; GSM 7-bit, Latin-1 and UCS2
 text, `message_payload` long messages. Wrong username/password, disabled
 connections and non-whitelisted IPs are rejected at bind.
 
+## Running on a bare IP (no domain) + free SSL
+
+The system runs fine on a server IP with a port, no domain needed.
+For HTTPS on the IP itself, Let's Encrypt issues free IP-address
+certificates (short-lived profile, ~6 days, auto-renewed). On
+AlmaLinux, once the site opens on `http://YOUR-IP`, run as root:
+
+```bash
+bash deploy/setup-free-ssl.sh YOUR-IP /www/wwwroot/YOUR-IP
+```
+
+It installs a current Certbot, obtains the certificate (HTTP
+validation on port 80), copies it to `/etc/sms-monster-ssl/`
+(and into panel certificate folders when present), reloads the web
+server, and installs twice-daily auto-renewal so the short-lived
+certificate never expires. Then enable Force HTTPS / the certificate
+in the panel site's SSL settings.
+
 ## Roles: who sees what
 
 - **Super Admin** sees NO user information — no user lists, no total user
