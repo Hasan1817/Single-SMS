@@ -25,11 +25,9 @@ $old = static fn(string $key, string $fallback = ''): string => Security::e((str
       <?php if (!empty($result['admin_kept'])): ?>
         <div class="alert-info" role="status"><span>An existing Super Admin account was found in this database, so it was kept unchanged.</span></div>
       <?php endif; ?>
-      <p style="text-align:center;margin-top:16px;">Your system is ready. Open the panel you need:</p>
+      <p style="text-align:center;margin-top:16px;">Your system is ready. Everyone signs in from the one login page:</p>
       <p style="text-align:center;line-height:2;">
-        <a href="<?= app_url('/' . $result['admin_path']) ?>">Super Admin Login</a><br>
-        <a href="<?= app_url('/agent/login') ?>">Agent Login</a><br>
-        <a href="<?= app_url('/login') ?>">User Login</a>
+        <a href="<?= app_url('/login') ?>">Sign In</a>
       </p>
       <p class="auth-note">Setup is now locked. The database was created automatically — there is nothing else to configure.</p>
     <?php else: ?>

@@ -89,6 +89,14 @@ change.
   withdrawal for his own users (Agent → Profile). Nobody can withdraw
   below their minimum.
 
+## One login for everyone
+
+There is a **single login page** (`/login`, also the home page).
+Super Admin, Agent and User all sign in there with Username/Email +
+Password and land on their own dashboard by role. Old separate login
+addresses (`/agent/login`, the admin path) redirect to the one login.
+Old user Login Keys (SM-...) still work on the same page.
+
 ## User accounts: Username / Email + Password
 
 - The **Agent creates each User's account** (Agent → User Management):

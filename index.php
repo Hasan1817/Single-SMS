@@ -60,33 +60,33 @@ if ($route === 'webhook/provider') {
     exit;
 }
 
-// ===== AUTH ROUTES =====
+// ===== AUTH ROUTES — ONE login for Admin, Agent and User =====
 if ($route === '' || $route === 'login') {
+    // Already signed in? Go straight to the right dashboard.
+    if (!empty($_SESSION['auth_id']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
+        $role = $_SESSION['auth_role'] ?? '';
+        $target = $role === 'admin' ? app_url('/' . $adminBase . '/dashboard')
+            : ($role === 'agent' ? app_url('/agent/dashboard') : app_url('/dashboard'));
+        header('Location: ' . $target);
+        exit;
+    }
     $error = '';
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $res = AuthController::loginUser();
+        $res = AuthController::login();
         if ($res['ok']) { header('Location: ' . $res['redirect']); exit; }
         $error = $res['message'];
     }
-    $mode = 'user';
     require __DIR__ . '/views/auth/login.php';
     exit;
 }
 
-if ($route === 'agent/login') {
-    $error = '';
-    if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-        $res = AuthController::loginAgent();
-        if ($res['ok']) { header('Location: ' . $res['redirect']); exit; }
-        $error = $res['message'];
+// Old separate login addresses now go to the one login page.
+if ($route === 'agent/login' || $route === $adminBase || $route === $adminBase . '/login') {
+    if (($_SESSION['auth_role'] ?? '') === 'admin' && !empty($_SESSION['auth_id'])) {
+        header('Location: ' . app_url('/' . $adminBase . '/dashboard'));
+    } else {
+        header('Location: ' . app_url('/login'));
     }
-    $mode = 'agent';
-    require __DIR__ . '/views/auth/login.php';
-    exit;
-}
-
-if ($route === $adminBase || $route === $adminBase . '/login') {
-    require $adminFileDir . 'login.php';
     exit;
 }
 

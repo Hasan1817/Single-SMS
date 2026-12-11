@@ -68,40 +68,61 @@ class AuthController
     }
 
     /**
-     * User login — Username or Email + Password (the account the Agent
-     * created for the user). Old accounts can still log in with their
-     * Login Key: enter the SM- key in the first field and leave the
-     * password empty.
+     * ONE login for everyone — Super Admin, Agent and User all sign in
+     * from the same page with Username/Email + Password, and land on
+     * their own dashboard by role. Old user accounts can still log in
+     * with their SM- Login Key (password left empty).
      */
-    public static function loginUser(): array
+    public static function login(): array
     {
         if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
             return ['ok' => false, 'message' => 'Invalid security token. Refresh and try again.'];
         }
 
-        // Accept both the new field names and the old 'login_key' field.
-        $identifier = trim($_POST['identifier'] ?? $_POST['login_key'] ?? '');
+        $identifier = trim($_POST['identifier'] ?? $_POST['email'] ?? $_POST['login_key'] ?? '');
         $password = (string)($_POST['password'] ?? '');
         if ($identifier === '') {
-            return ['ok' => false, 'message' => 'Please enter your Username, Email or Login Key.'];
+            return ['ok' => false, 'message' => 'Please enter your Username or Email.'];
         }
 
-        // Legacy path: an SM- Login Key logs in without a password.
+        // Legacy path: an SM- Login Key logs a user in without a password.
         if (str_starts_with($identifier, 'SM-')) {
             return self::loginUserByKey($identifier);
         }
 
         $identLower = strtolower($identifier);
-        if ($err = self::checkRateLimit('user', $identLower)) {
+        if ($err = self::checkRateLimit('login', $identLower)) {
             return ['ok' => false, 'message' => $err];
         }
         if ($password === '') {
-            self::recordAttempt('user', $identLower, false);
+            self::recordAttempt('login', $identLower, false);
             return ['ok' => false, 'message' => 'Please enter your password.'];
         }
 
         $pdo = Database::getConnection();
-        $user = null;
+
+        // 1) Super Admin (email + password)
+        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM admins WHERE email = ? LIMIT 1");
+        $stmt->execute([$identLower]);
+        $admin = $stmt->fetch();
+        if ($admin && $admin['status'] === 'active' && password_verify($password, $admin['password_hash'])) {
+            self::recordAttempt('login', $identLower, true);
+            self::finishRoleLogin($pdo, 'admin', $admin, 'admins');
+            return ['ok' => true, 'redirect' => app_url('/' . ADMIN_SECRET_PATH . '/dashboard')];
+        }
+
+        // 2) Agent (email + password)
+        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM agents WHERE email = ? LIMIT 1");
+        $stmt->execute([$identLower]);
+        $agent = $stmt->fetch();
+        if ($agent && $agent['status'] === 'active' && password_verify($password, $agent['password_hash'])) {
+            self::recordAttempt('login', $identLower, true);
+            self::finishRoleLogin($pdo, 'agent', $agent, 'agents');
+            return ['ok' => true, 'redirect' => app_url('/agent/dashboard')];
+        }
+
+        // 3) User (username or email + password, created by their Agent)
+        $candidate = false;
         try {
             $stmt = $pdo->prepare("SELECT id, agent_id, name, email, username, password_hash, status FROM users WHERE (username = ? OR email = ?) AND status = 'active' LIMIT 1");
             $stmt->execute([$identifier, $identLower]);
@@ -110,20 +131,28 @@ class AuthController
             $candidate = false;
         }
         if ($candidate && !empty($candidate['password_hash']) && password_verify($password, $candidate['password_hash'])) {
-            $user = $candidate;
-        }
-
-        if ($user !== null) {
-            self::recordAttempt('user', $identLower, true);
-            self::finishUserLogin($pdo, $user);
+            self::recordAttempt('login', $identLower, true);
+            self::finishUserLogin($pdo, $candidate);
             return ['ok' => true, 'redirect' => app_url('/dashboard')];
         }
 
-        self::recordAttempt('user', $identLower, false);
+        self::recordAttempt('login', $identLower, false);
         if ($candidate && empty($candidate['password_hash'])) {
             return ['ok' => false, 'message' => 'No password is set for this account yet. Please ask your Agent to set a password, or log in with your Login Key.'];
         }
         return ['ok' => false, 'message' => 'Invalid username/email or password.'];
+    }
+
+    private static function finishRoleLogin(PDO $pdo, string $role, array $account, string $table): void
+    {
+        session_regenerate_id(true);
+        $_SESSION['auth_role'] = $role;
+        $_SESSION['auth_id']   = (int)$account['id'];
+        $_SESSION['auth_name'] = $account['name'];
+        unset($_SESSION['agent_id']);
+        self::loadTheme($pdo, $table, (int)$account['id']);
+        $pdo->prepare("UPDATE {$table} SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$account['id']]);
+        self::logAudit($role, (int)$account['id'], $role . '_login');
     }
 
     /** Legacy Login Key login (kept for accounts created before passwords). */
@@ -186,76 +215,6 @@ class AuthController
         self::logAudit('user', (int)$user['id'], 'user_login');
     }
 
-    public static function loginAgent(): array
-    {
-        if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
-            return ['ok' => false, 'message' => 'Invalid security token.'];
-        }
-
-        $email = strtolower(trim($_POST['email'] ?? ''));
-        $password = $_POST['password'] ?? '';
-
-        if ($err = self::checkRateLimit('agent', $email)) {
-            return ['ok' => false, 'message' => $err];
-        }
-
-        $pdo = Database::getConnection();
-        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM agents WHERE email = ? LIMIT 1");
-        $stmt->execute([$email]);
-        $agent = $stmt->fetch();
-
-        if ($agent && $agent['status'] === 'active' && password_verify($password, $agent['password_hash'])) {
-            self::recordAttempt('agent', $email, true);
-            session_regenerate_id(true);
-            $_SESSION['auth_role'] = 'agent';
-            $_SESSION['auth_id']   = (int)$agent['id'];
-            $_SESSION['auth_name'] = $agent['name'];
-            self::loadTheme($pdo, 'agents', (int)$agent['id']);
-
-            $pdo->prepare("UPDATE agents SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$agent['id']]);
-            self::logAudit('agent', (int)$agent['id'], 'agent_login');
-            return ['ok' => true, 'redirect' => app_url('/agent/dashboard')];
-        }
-
-        self::recordAttempt('agent', $email, false);
-        return ['ok' => false, 'message' => 'Invalid email or password.'];
-    }
-
-    public static function loginAdmin(): array
-    {
-        if (!Security::verifyCsrf($_POST['_csrf'] ?? '')) {
-            return ['ok' => false, 'message' => 'Invalid security token.'];
-        }
-
-        $email = strtolower(trim($_POST['email'] ?? ''));
-        $password = $_POST['password'] ?? '';
-
-        if ($err = self::checkRateLimit('admin', $email)) {
-            return ['ok' => false, 'message' => $err];
-        }
-
-        $pdo = Database::getConnection();
-        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM admins WHERE email = ? LIMIT 1");
-        $stmt->execute([$email]);
-        $admin = $stmt->fetch();
-
-        if ($admin && $admin['status'] === 'active' && password_verify($password, $admin['password_hash'])) {
-            self::recordAttempt('admin', $email, true);
-            session_regenerate_id(true);
-            $_SESSION['auth_role'] = 'admin';
-            $_SESSION['auth_id']   = (int)$admin['id'];
-            $_SESSION['auth_name'] = $admin['name'];
-            self::loadTheme($pdo, 'admins', (int)$admin['id']);
-
-            $pdo->prepare("UPDATE admins SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$admin['id']]);
-            self::logAudit('admin', (int)$admin['id'], 'admin_login');
-            return ['ok' => true, 'redirect' => app_url('/' . ADMIN_SECRET_PATH . '/dashboard')];
-        }
-
-        self::recordAttempt('admin', $email, false);
-        return ['ok' => false, 'message' => 'Invalid admin credentials.'];
-    }
-
     // Load the account's saved background theme into the session.
     // Defensive: on an older database without the theme_preference column
     // the query fails and the cookie / white default applies instead.
@@ -276,19 +235,16 @@ class AuthController
 
     public static function logout(): void
     {
-        $role = $_SESSION['auth_role'] ?? 'user';
         session_unset();
         session_destroy();
-        $target = ($role === 'admin') ? app_url('/' . ADMIN_SECRET_PATH) : (($role === 'agent') ? app_url('/agent/login') : app_url('/login'));
-        header("Location: {$target}");
+        header('Location: ' . app_url('/login'));
         exit;
     }
 
     public static function requireRole(string $role): void
     {
         if (($_SESSION['auth_role'] ?? '') !== $role || empty($_SESSION['auth_id'])) {
-            $target = ($role === 'admin') ? app_url('/' . ADMIN_SECRET_PATH) : (($role === 'agent') ? app_url('/agent/login') : app_url('/login'));
-            header("Location: {$target}");
+            header('Location: ' . app_url('/login'));
             exit;
         }
     }
