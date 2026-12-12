@@ -40,3 +40,25 @@ RewriteRule ^(.*)$ index.php?route=$1 [QSA,L]
 <FilesMatch "(^\.env|composer\.(json|lock)|.*\.sql$|.*\.md$|.*\.sqlite(-wal|-shm)?$)">
   Require all denied
 </FilesMatch>
+
+# Speed: compress text responses and let browsers/mobile cache static
+# files (CSS/JS URLs carry a ?v= stamp, so updates still load at once).
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css application/javascript application/json image/svg+xml
+</IfModule>
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 30 days"
+  ExpiresByType application/javascript "access plus 30 days"
+  ExpiresByType image/png "access plus 30 days"
+  ExpiresByType image/jpeg "access plus 30 days"
+  ExpiresByType image/webp "access plus 30 days"
+  ExpiresByType image/gif "access plus 30 days"
+  ExpiresByType image/x-icon "access plus 30 days"
+  ExpiresByType image/svg+xml "access plus 30 days"
+</IfModule>
+<IfModule mod_headers.c>
+  <FilesMatch "\.(css|js|png|jpg|jpeg|webp|gif|ico|svg)$">
+    Header set Cache-Control "public, max-age=2592000, immutable"
+  </FilesMatch>
+</IfModule>

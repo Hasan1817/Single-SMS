@@ -36,8 +36,7 @@ function renderAgentHeader(string $pageTitle, string $active): void
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="csrf-token" content="<?= Security::e(Security::csrfToken()) ?>">
 <title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
-<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
-<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
+<link rel="stylesheet" href="<?= asset_url('/assets/css/app.css') ?>">
 <script>window.APP_BASE_PATH = <?= json_encode(APP_BASE_PATH) ?>;</script>
 <?= favicon_link_html() ?>
 </head>
@@ -70,7 +69,6 @@ function renderAgentHeader(string $pageTitle, string $active): void
 function renderAgentFooter(): void
 {
     echo '</main></div>'
-        . '<script src="' . app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') . '"></script>'
-        . '<script src="' . app_url('/assets/js/app.js') . '"></script>'
+        . '<script src="' . asset_url('/assets/js/app.js') . '"></script>'
         . Security::renderSourceProtection() . '</body></html>';
 }

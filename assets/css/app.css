@@ -91,6 +91,7 @@ html[data-bs-theme="dark"] .theme-icon-moon { display: none; }
 
 html { -webkit-text-size-adjust: 100%; }
 body {
+  margin: 0;
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
@@ -98,6 +99,12 @@ body {
   line-height: 1.5;
   overflow-x: hidden;
 }
+h1, h2, h3, h4, h5, h6 { margin-top: 0; margin-bottom: 0.5rem; font-weight: 500; line-height: 1.2; }
+p { margin-top: 0; margin-bottom: 1rem; }
+ul, ol { margin-top: 0; margin-bottom: 1rem; }
+button, input, select, textarea { font: inherit; margin: 0; }
+label { display: inline-block; }
+img { vertical-align: middle; }
 *, *::before, *::after { box-sizing: border-box; }
 img, svg { max-width: 100%; }
 a { color: var(--cyan); }

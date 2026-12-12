@@ -239,7 +239,10 @@ document.getElementById('selectSearch').addEventListener('input', function () {
 });
 
 loadMyNumbers();
-let pollTimer = setInterval(loadMyNumbers, 5000);
+// Live updates arrive over SSE below; this slower poll is only a fallback
+// and pauses while the tab/app is in the background (saves mobile data).
+let pollTimer = setInterval(() => { if (!document.hidden) loadMyNumbers(); }, 10000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadMyNumbers(); });
 try {
   const es = new EventSource('<?= app_url('/api/stream') ?>');
   es.addEventListener('sms', () => loadMyNumbers());

@@ -9,8 +9,7 @@ $old = static fn(string $key, string $fallback = ''): string => Security::e((str
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e(APP_NAME) ?> — First-Time Setup</title>
-<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
-<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
+<link rel="stylesheet" href="<?= asset_url('/assets/css/app.css') ?>">
 <?= favicon_link_html() ?>
 </head>
 <body class="auth-page">
@@ -62,8 +61,7 @@ $old = static fn(string $key, string $fallback = ''): string => Security::e((str
       </form>
     <?php endif; ?>
   </div>
-  <script src="<?= app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
-  <script src="<?= app_url('/assets/js/app.js') ?>"></script>
+  <script src="<?= asset_url('/assets/js/app.js') ?>"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>

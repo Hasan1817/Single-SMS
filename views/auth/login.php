@@ -7,8 +7,7 @@ $csrf = Security::csrfToken();
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title><?= Security::e(APP_NAME) ?> — Sign In</title>
-<link rel="stylesheet" href="<?= app_url('/assets/vendor/bootstrap/bootstrap.min.css') ?>">
-<link rel="stylesheet" href="<?= app_url('/assets/css/app.css') ?>">
+<link rel="stylesheet" href="<?= asset_url('/assets/css/app.css') ?>">
 <?= favicon_link_html() ?>
 </head>
 <body class="auth-page">
@@ -36,8 +35,7 @@ $csrf = Security::csrfToken();
       <button type="submit" class="btn-get">SIGN IN</button>
     </form>
   </div>
-  <script src="<?= app_url('/assets/vendor/bootstrap/bootstrap.bundle.min.js') ?>"></script>
-  <script src="<?= app_url('/assets/js/app.js') ?>"></script>
+  <script src="<?= asset_url('/assets/js/app.js') ?>"></script>
   <?= Security::renderSourceProtection() ?>
 </body>
 </html>

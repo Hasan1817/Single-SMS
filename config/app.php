@@ -31,6 +31,15 @@ function app_url(string $path): string
     return APP_BASE_PATH . '/' . ltrim($path, '/');
 }
 
+// Static asset URL with a version stamp, so browsers/mobile cache the
+// file for a long time but pick up a new copy immediately after an update.
+function asset_url(string $path): string
+{
+    $file = dirname(__DIR__) . '/' . ltrim($path, '/');
+    $version = is_file($file) ? (string)filemtime($file) : '1';
+    return app_url($path) . '?v=' . $version;
+}
+
 // Current background theme: 'light' (white, the default) or 'dark' (the
 // original navy palette). Resolution order: the logged-in account's saved
 // preference (loaded into the session at login), then the sms_theme cookie
