@@ -85,11 +85,6 @@ class AuthController
             return ['ok' => false, 'message' => 'Please enter your Username or Email.'];
         }
 
-        // Legacy path: an SM- Login Key logs a user in without a password.
-        if (str_starts_with($identifier, 'SM-')) {
-            return self::loginUserByKey($identifier);
-        }
-
         $identLower = strtolower($identifier);
         if ($err = self::checkRateLimit('login', $identLower)) {
             return ['ok' => false, 'message' => $err];
@@ -111,11 +106,17 @@ class AuthController
             return ['ok' => true, 'redirect' => app_url('/' . ADMIN_SECRET_PATH . '/dashboard')];
         }
 
-        // 2) Agent (email + password)
-        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM agents WHERE email = ? LIMIT 1");
+        // 2) Agent (email + password). A blocked or deleted Agent can
+        // never log in, by any route.
+        $stmt = $pdo->prepare("SELECT id, name, password_hash, status, is_deleted FROM agents WHERE email = ? LIMIT 1");
         $stmt->execute([$identLower]);
         $agent = $stmt->fetch();
-        if ($agent && $agent['status'] === 'active' && password_verify($password, $agent['password_hash'])) {
+        if ($agent && password_verify($password, $agent['password_hash'])
+            && ($agent['status'] !== 'active' || !empty($agent['is_deleted']))) {
+            self::recordAttempt('login', $identLower, false);
+            return ['ok' => false, 'message' => 'Your account is blocked. Please contact the Admin.'];
+        }
+        if ($agent && $agent['status'] === 'active' && empty($agent['is_deleted']) && password_verify($password, $agent['password_hash'])) {
             self::recordAttempt('login', $identLower, true);
             self::finishRoleLogin($pdo, 'agent', $agent, 'agents');
             return ['ok' => true, 'redirect' => app_url('/agent/dashboard')];
@@ -124,13 +125,21 @@ class AuthController
         // 3) User (username or email + password, created by their Agent)
         $candidate = false;
         try {
-            $stmt = $pdo->prepare("SELECT id, agent_id, name, email, username, password_hash, status FROM users WHERE (username = ? OR email = ?) AND status = 'active' LIMIT 1");
+            $stmt = $pdo->prepare("SELECT u.id, u.agent_id, u.name, u.email, u.username, u.password_hash, u.status,
+                                          a.status AS agent_status, a.is_deleted AS agent_deleted
+                                   FROM users u JOIN agents a ON a.id = u.agent_id
+                                   WHERE (u.username = ? OR u.email = ?) AND u.status = 'active' LIMIT 1");
             $stmt->execute([$identifier, $identLower]);
             $candidate = $stmt->fetch();
         } catch (Throwable $e) {
             $candidate = false;
         }
         if ($candidate && !empty($candidate['password_hash']) && password_verify($password, $candidate['password_hash'])) {
+            // Agent blocked/deleted: none of its users can log in either.
+            if (($candidate['agent_status'] ?? '') !== 'active' || !empty($candidate['agent_deleted'])) {
+                self::recordAttempt('login', $identLower, false);
+                return ['ok' => false, 'message' => 'Your account is blocked. Please contact your Agent.'];
+            }
             self::recordAttempt('login', $identLower, true);
             self::finishUserLogin($pdo, $candidate);
             return ['ok' => true, 'redirect' => app_url('/dashboard')];
@@ -138,7 +147,7 @@ class AuthController
 
         self::recordAttempt('login', $identLower, false);
         if ($candidate && empty($candidate['password_hash'])) {
-            return ['ok' => false, 'message' => 'No password is set for this account yet. Please ask your Agent to set a password, or log in with your Login Key.'];
+            return ['ok' => false, 'message' => 'No password is set for this account yet. Please ask your Agent to set a password.'];
         }
         return ['ok' => false, 'message' => 'Invalid username/email or password.'];
     }
@@ -153,53 +162,6 @@ class AuthController
         self::loadTheme($pdo, $table, (int)$account['id']);
         $pdo->prepare("UPDATE {$table} SET last_login_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$account['id']]);
         self::logAudit($role, (int)$account['id'], $role . '_login');
-    }
-
-    /** Legacy Login Key login (kept for accounts created before passwords). */
-    private static function loginUserByKey(string $loginKey): array
-    {
-        $fingerprint = Security::loginKeyFingerprint($loginKey);
-        if ($err = self::checkRateLimit('user', $fingerprint)) {
-            return ['ok' => false, 'message' => $err];
-        }
-
-        $pdo = Database::getConnection();
-
-        // Fast path: indexed lookup by fingerprint, then bcrypt verify.
-        $user = null;
-        $stmt = $pdo->prepare("SELECT id, agent_id, name, email, login_key_hash, status FROM users WHERE login_key_fingerprint = ? AND status = 'active' LIMIT 1");
-        $stmt->execute([$fingerprint]);
-        $candidate = $stmt->fetch();
-        if ($candidate && password_verify($loginKey, $candidate['login_key_hash'])) {
-            $user = $candidate;
-        }
-
-        // Legacy fallback: fingerprint not yet backfilled. Scan active users once,
-        // and backfill the fingerprint on success so future logins use the index.
-        if ($user === null && $candidate === false) {
-            $stmt = $pdo->query("SELECT id, agent_id, name, email, login_key_hash, status FROM users WHERE status = 'active' AND login_key_fingerprint IS NULL");
-            foreach ($stmt->fetchAll() as $row) {
-                if (password_verify($loginKey, $row['login_key_hash'])) {
-                    $user = $row;
-                    try {
-                        $pdo->prepare("UPDATE users SET login_key_fingerprint = ? WHERE id = ?")
-                            ->execute([$fingerprint, $row['id']]);
-                    } catch (Throwable $e) {
-                        // Unique conflict or column missing: login still succeeds.
-                    }
-                    break;
-                }
-            }
-        }
-
-        if ($user !== null) {
-            self::recordAttempt('user', $fingerprint, true);
-            self::finishUserLogin($pdo, $user);
-            return ['ok' => true, 'redirect' => app_url('/dashboard')];
-        }
-
-        self::recordAttempt('user', $fingerprint, false);
-        return ['ok' => false, 'message' => 'Invalid or inactive Login Key.'];
     }
 
     private static function finishUserLogin(PDO $pdo, array $user): void
@@ -246,6 +208,39 @@ class AuthController
         if (($_SESSION['auth_role'] ?? '') !== $role || empty($_SESSION['auth_id'])) {
             header('Location: ' . app_url('/login'));
             exit;
+        }
+        // Live status: if the account (or, for a user, their Agent) was
+        // blocked or deleted after login, the session ends immediately.
+        try {
+            $pdo = Database::getConnection();
+            $id = (int)$_SESSION['auth_id'];
+            $active = false;
+            if ($role === 'admin') {
+                $st = $pdo->prepare("SELECT status FROM admins WHERE id = ? LIMIT 1");
+                $st->execute([$id]);
+                $active = $st->fetchColumn() === 'active';
+            } elseif ($role === 'agent') {
+                $st = $pdo->prepare("SELECT status, is_deleted FROM agents WHERE id = ? LIMIT 1");
+                $st->execute([$id]);
+                $row = $st->fetch();
+                $active = $row && $row['status'] === 'active' && empty($row['is_deleted']);
+            } elseif ($role === 'user') {
+                $st = $pdo->prepare("SELECT u.status, a.status AS agent_status, a.is_deleted AS agent_deleted
+                                     FROM users u JOIN agents a ON a.id = u.agent_id
+                                     WHERE u.id = ? LIMIT 1");
+                $st->execute([$id]);
+                $row = $st->fetch();
+                $active = $row && $row['status'] === 'active'
+                    && $row['agent_status'] === 'active' && empty($row['agent_deleted']);
+            }
+            if (!$active) {
+                session_unset();
+                session_destroy();
+                header('Location: ' . app_url('/login?blocked=1'));
+                exit;
+            }
+        } catch (Throwable $e) {
+            // Never lock everyone out over a status-check error.
         }
     }
 

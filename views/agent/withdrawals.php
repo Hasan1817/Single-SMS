@@ -25,31 +25,18 @@ if ($tableReady) {
 
 $minWithdrawal = (float)SystemSettings::get('min_agent_withdrawal', '0');
 
-// Balance per currency: earned (agent margin from billing) minus approved
-// withdrawals minus pending requests.
-$balances = [];
+// System default currency is the dollar: one USD balance.
+$balances = ['$' => ['earned' => 0.0, 'approved' => 0.0, 'pending' => 0.0, 'available' => 0.0]];
 if ($tableReady) {
-    try {
-        $earned = $pdo->prepare("SELECT COALESCE(currency_symbol, '$') AS sym, COALESCE(SUM(agent_margin), 0) AS total FROM billing_events WHERE agent_id = ? GROUP BY sym");
-        $earned->execute([$agentId]);
-        foreach ($earned->fetchAll() as $row) {
-            $balances[$row['sym']] = ['earned' => (float)$row['total'], 'approved' => 0.0, 'pending' => 0.0];
-        }
-    } catch (Throwable $e) {
-        $st = $pdo->prepare("SELECT COALESCE(SUM(agent_margin), 0) FROM billing_events WHERE agent_id = ?");
-        $st->execute([$agentId]);
-        $balances['$'] = ['earned' => (float)$st->fetchColumn(), 'approved' => 0.0, 'pending' => 0.0];
-    }
-    $wd = $pdo->prepare("SELECT currency_symbol AS sym, status, COALESCE(SUM(amount), 0) AS total FROM agent_payment_requests WHERE agent_id = ? AND status IN ('approved', 'pending') GROUP BY sym, status");
+    $st = $pdo->prepare("SELECT COALESCE(SUM(agent_margin), 0) FROM billing_events WHERE agent_id = ?");
+    $st->execute([$agentId]);
+    $balances['$']['earned'] = (float)$st->fetchColumn();
+    $wd = $pdo->prepare("SELECT status, COALESCE(SUM(amount), 0) AS total FROM agent_payment_requests WHERE agent_id = ? AND status IN ('approved', 'pending') GROUP BY status");
     $wd->execute([$agentId]);
     foreach ($wd->fetchAll() as $row) {
-        $sym = $row['sym'];
-        if (!isset($balances[$sym])) { $balances[$sym] = ['earned' => 0.0, 'approved' => 0.0, 'pending' => 0.0]; }
-        $balances[$sym][$row['status']] = (float)$row['total'];
+        $balances['$'][$row['status']] = (float)$row['total'];
     }
-    foreach ($balances as $sym => $b) {
-        $balances[$sym]['available'] = round($b['earned'] - $b['approved'] - $b['pending'], 6);
-    }
+    $balances['$']['available'] = round($balances['$']['earned'] - $balances['$']['approved'] - $balances['$']['pending'], 6);
 }
 
 if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -79,7 +66,7 @@ if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = 'Saved payment account deleted.';
         } else {
             // Withdrawal request: saved account OR freshly entered details.
-            $symbol  = trim($_POST['currency_symbol'] ?? '$');
+            $symbol  = '$'; // default currency: dollar
             $amount  = (float)($_POST['amount'] ?? 0);
             $available = $balances[$symbol]['available'] ?? 0.0;
 
@@ -119,7 +106,7 @@ if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif ($methodName === '' || $summary === '') {
                     $err = 'Select a saved payment account or enter your payment details.';
                 } elseif ($amount > $available) {
-                    $err = "Amount is higher than your available balance ({$symbol}" . number_format($available, 4) . ') in this currency.';
+                    $err = "Amount is higher than your available balance ($" . number_format($available, 4) . ').';
                 } else {
                     $pdo->prepare("INSERT INTO agent_payment_requests (agent_id, amount, currency_symbol, payment_method, account_details, payment_details) VALUES (?, ?, ?, ?, ?, ?)")
                         ->execute([$agentId, $amount, $symbol, $methodName, $summary, $detailsJson]);
@@ -153,7 +140,7 @@ renderAgentHeader('My Withdrawals', 'withdrawals');
 <div class="grid-4">
   <?php foreach ($balances as $sym => $b): ?>
   <div class="card">
-    <div class="stat-label">Available Balance (<?= Security::e($sym) ?>)</div>
+    <div class="stat-label">Available Balance ($)</div>
     <div class="stat-val"><?= Security::e($sym) ?><?= number_format($b['available'], 4) ?></div>
     <div style="color:var(--muted);font-size:12px;margin-top:6px;">Earned <?= Security::e($sym) ?><?= number_format($b['earned'], 4) ?> · Paid <?= Security::e($sym) ?><?= number_format($b['approved'], 4) ?> · Pending <?= Security::e($sym) ?><?= number_format($b['pending'], 4) ?></div>
   </div>
@@ -214,14 +201,7 @@ renderAgentHeader('My Withdrawals', 'withdrawals');
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <input type="hidden" name="action" value="request_withdrawal">
     <div class="form-grid">
-      <div><label>Currency *</label>
-        <select name="currency_symbol" required>
-          <?php foreach ($balances as $sym => $b): ?>
-          <?php if ($b['available'] > 0): ?><option value="<?= Security::e($sym) ?>"><?= Security::e($sym) ?> — available <?= number_format($b['available'], 4) ?></option><?php endif; ?>
-          <?php endforeach; ?>
-        </select>
-      </div>
-      <div><label>Amount *<?= $minWithdrawal > 0 ? ' (min ' . number_format($minWithdrawal, 4) . ')' : '' ?></label><input name="amount" type="number" step="0.000001" min="0" required placeholder="e.g. 50"></div>
+      <div><label>Amount ($) *<?= $minWithdrawal > 0 ? ' (min ' . number_format($minWithdrawal, 4) . ')' : '' ?></label><input name="amount" type="number" step="0.000001" min="0" required placeholder="e.g. 50"></div>
     </div>
     <div style="margin-bottom:10px;margin-top:10px;">
       <label>Pay To</label>

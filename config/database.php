@@ -16,7 +16,7 @@ require_once __DIR__ . '/env.php';
 class Database
 {
     /** Bump when database/database.sql gains tables/columns. */
-    private const SCHEMA_VERSION = 5;
+    private const SCHEMA_VERSION = 6;
 
     private static ?PDO $instance = null;
     private static int $txDepth = 0;
@@ -110,6 +110,7 @@ class Database
             'agents' => [
                 'theme_preference' => "TEXT NOT NULL DEFAULT 'light'",
                 'min_user_withdrawal' => 'NUMERIC NOT NULL DEFAULT 0',
+                'is_deleted' => 'INTEGER NOT NULL DEFAULT 0',
             ],
             'users' => [
                 'username' => 'TEXT NULL DEFAULT NULL',

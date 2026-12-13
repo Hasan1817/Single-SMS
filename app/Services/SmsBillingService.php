@@ -78,14 +78,6 @@ class SmsBillingService
                         $cliRangeId     = (int)$range['id'];
                         $currencySymbol = (string)$range['currency_symbol'];
                         $agentRate      = round((float)$range['agent_rate'], 6);
-                        $uStmt = $pdo->prepare(
-                            "SELECT user_rate FROM agent_range_rates WHERE agent_id = ? AND cli_range_id = ? LIMIT 1"
-                        );
-                        $uStmt->execute([(int)$row['agent_id'], $cliRangeId]);
-                        $rangeUserRate = $uStmt->fetchColumn();
-                        if ($rangeUserRate !== false) {
-                            $userRate = round((float)$rangeUserRate, 6);
-                        }
                     }
                 } catch (Throwable $e) {
                     $cliRangeId = null;

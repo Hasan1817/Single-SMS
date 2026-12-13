@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS agents (
   telegram_username TEXT NULL DEFAULT NULL,
   whatsapp_number TEXT NULL DEFAULT NULL,
   min_user_withdrawal NUMERIC NOT NULL DEFAULT 0,
+  is_deleted INTEGER NOT NULL DEFAULT 0,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','blocked')),
   theme_preference TEXT NOT NULL DEFAULT 'light' CHECK (theme_preference IN ('light','dark')),
   last_login_at TEXT NULL DEFAULT NULL,

@@ -52,24 +52,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     }
 
     if ($action === 'delete_agent') {
+        // Delete = the Agent and all of its users are gone from every
+        // list and can never log in again (billing history rows stay
+        // in the database for accounting, but are not shown as an
+        // account anywhere).
         $aid = (int)($_POST['agent_id'] ?? 0);
-        $refs = 0;
-        foreach (['users', 'billing_events', 'agent_payment_requests'] as $t) {
-            try {
-                $st = $pdo->prepare("SELECT COUNT(*) FROM {$t} WHERE agent_id = ?");
-                $st->execute([$aid]);
-                $refs += (int)$st->fetchColumn();
-            } catch (Throwable $e) {
-            }
-        }
-        if ($refs > 0) {
-            $err = 'This agent has users or payment history, so it cannot be deleted. Use Block instead.';
-        } else {
-            $pdo->prepare("DELETE FROM agent_range_rates WHERE agent_id = ?")->execute([$aid]);
-            $pdo->prepare("DELETE FROM agent_payment_accounts WHERE agent_id = ?")->execute([$aid]);
-            $pdo->prepare("DELETE FROM agents WHERE id = ?")->execute([$aid]);
-            $msg = "Agent #{$aid} deleted.";
-        }
+        $pdo->prepare("UPDATE users SET status = 'deleted', updated_at = CURRENT_TIMESTAMP WHERE agent_id = ?")->execute([$aid]);
+        $pdo->prepare("UPDATE agents SET is_deleted = 1, status = 'blocked', updated_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$aid]);
+        $msg = "Agent #{$aid} and all of its users deleted. None of them can log in anymore.";
     }
 }
 
@@ -80,10 +70,10 @@ if (!in_array($perPage, [20, 50, 100, 500], true)) {
     $perPage = 20;
 }
 $page = max(1, (int)($_GET['page'] ?? 1));
-$where = '';
+$where = 'WHERE a.is_deleted = 0';
 $params = [];
 if ($q !== '') {
-    $where = "WHERE a.name LIKE ? OR a.email LIKE ? OR a.telegram_username LIKE ? OR a.whatsapp_number LIKE ? OR CAST(a.id AS TEXT) = ?";
+    $where = "WHERE a.is_deleted = 0 AND (a.name LIKE ? OR a.email LIKE ? OR a.telegram_username LIKE ? OR a.whatsapp_number LIKE ? OR CAST(a.id AS TEXT) = ?)";
     $like = '%' . $q . '%';
     $params = [$like, $like, $like, $like, $q];
 }

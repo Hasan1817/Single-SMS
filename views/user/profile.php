@@ -31,13 +31,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
             $pdo->prepare("UPDATE users SET password_hash = ? WHERE id = ?")->execute([password_hash($new, PASSWORD_BCRYPT), $uid]);
             $msg = 'Password changed successfully.';
         }
-    } elseif (($_POST['action'] ?? '') === 'request_key_reset') {
-        $chk = $pdo->prepare("SELECT id FROM key_reset_requests WHERE user_id=? AND status='pending' LIMIT 1");
-        $chk->execute([$uid]);
-        if (!$chk->fetch()) {
-            $pdo->prepare("INSERT INTO key_reset_requests (user_id, status) VALUES (?, 'pending')")->execute([$uid]);
-        }
-        $msg = 'Login Key reset request sent to your Agent.';
     } else {
         $pdo->prepare("UPDATE users SET name = ?, telegram_username = ?, whatsapp_number = ? WHERE id = ?")
             ->execute([trim($_POST['name']), trim($_POST['telegram_username']), trim($_POST['whatsapp_number']), $uid]);
@@ -45,17 +38,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         $msg = 'Profile updated successfully.';
     }
 }
-$resetPending = false;
-try {
-    $rp = $pdo->prepare("SELECT id FROM key_reset_requests WHERE user_id=? AND status='pending' LIMIT 1");
-    $rp->execute([$uid]);
-    $resetPending = (bool)$rp->fetch();
-} catch (Throwable $e) {}
-
 $st = $pdo->prepare("SELECT * FROM users WHERE id = ? LIMIT 1");
 $st->execute([$uid]);
 $u = $st->fetch();
-$plainKey = Security::decrypt($u['login_key_encrypted']);
 $csrf = Security::csrfToken();
 
 renderUserHeader('My Profile', 'profile');
@@ -89,17 +74,4 @@ renderUserHeader('My Profile', 'profile');
   </form>
 </div>
 
-<div class="card">
-  <h3 style="margin-bottom:10px;">Login Key (old system — still works)</h3>
-  <div style="display:flex;gap:8px;align-items:center;">
-    <input type="password" id="myKeyField" value="<?= Security::e($plainKey) ?>" readonly>
-    <button class="btn-sm" type="button" onclick="const f=document.getElementById('myKeyField');f.type=f.type==='password'?'text':'password';">Show</button>
-    <button class="btn-sm" type="button" onclick="copyText('<?= Security::e($plainKey) ?>','Login Key')">Copy</button>
-  </div>
-  <form method="POST" style="margin-top:14px;">
-    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
-    <input type="hidden" name="action" value="request_key_reset">
-    <button class="btn-get" type="submit" <?= $resetPending ? 'disabled' : '' ?>><?= $resetPending ? 'Reset Request Pending' : 'Request Login Key Reset' ?></button>
-  </form>
-</div>
 <?php renderUserFooter(); ?>
