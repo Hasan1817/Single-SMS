@@ -97,3 +97,67 @@
   window.showToast = showToast;
   window.copyText = copyText;
 })();
+
+/* Professional searchable dropdown for EVERY select in the system:
+   click the dropdown button -> small search box inside -> option list.
+   The original select stays hidden for form submission. */
+(function () {
+  'use strict';
+  function enhance(select) {
+    if (select.dataset.searchableDone) return;
+    select.dataset.searchableDone = '1';
+    var box = document.createElement('div');
+    box.className = 'search-select';
+    var btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'search-select-btn';
+    btn.innerHTML = '<span></span>';
+    var panel = document.createElement('div');
+    panel.className = 'search-select-panel';
+    panel.innerHTML = '<input type="search" class="search-select-search" placeholder="Search..." autocomplete="off"><div class="search-select-list"></div>';
+    select.parentNode.insertBefore(box, select);
+    box.appendChild(btn);
+    box.appendChild(panel);
+    box.appendChild(select);
+    select.style.display = 'none';
+    var search = panel.querySelector('.search-select-search');
+    var list = panel.querySelector('.search-select-list');
+    function label() {
+      var opt = select.options[select.selectedIndex];
+      btn.querySelector('span').textContent = opt ? opt.textContent : 'Select';
+      btn.disabled = select.disabled;
+    }
+    function render() {
+      var q = search.value.trim().toLowerCase();
+      var html = '';
+      Array.prototype.forEach.call(select.options, function (opt) {
+        if (opt.hidden || opt.disabled && opt.value !== '') return;
+        if (q !== '' && opt.textContent.toLowerCase().indexOf(q) === -1) return;
+        html += '<button type="button" class="search-select-item' + (opt.selected ? ' selected' : '') + '" data-value="' + opt.value.replace(/"/g, '&quot;') + '">' + opt.textContent.replace(/</g, '&lt;') + '</button>';
+      });
+      list.innerHTML = html || '<div class="search-select-empty">Nothing found</div>';
+      list.querySelectorAll('.search-select-item').forEach(function (el) {
+        el.addEventListener('click', function () {
+          select.value = el.getAttribute('data-value');
+          box.classList.remove('open');
+          label();
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+      });
+    }
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.search-select.open').forEach(function (b) { if (b !== box) b.classList.remove('open'); });
+      box.classList.toggle('open');
+      if (box.classList.contains('open')) { search.value = ''; render(); search.focus(); }
+    });
+    search.addEventListener('input', render);
+    document.addEventListener('click', function (e) { if (!box.contains(e.target)) box.classList.remove('open'); });
+    select.addEventListener('change', label);
+    new MutationObserver(label).observe(select, { childList: true, attributes: true });
+    label();
+  }
+  function enhanceAll() { document.querySelectorAll('select').forEach(enhance); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', enhanceAll);
+  else enhanceAll();
+  new MutationObserver(enhanceAll).observe(document.body, { childList: true, subtree: true });
+})();

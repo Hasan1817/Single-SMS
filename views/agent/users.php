@@ -178,7 +178,6 @@ renderAgentHeader('User Management & Rates', 'users');
       <div><label>Password *</label><input type="text" name="password" placeholder="At least 8 characters" required autocomplete="off"></div>
       <div><label>Telegram Username</label><input name="telegram_username" placeholder="@user"></div>
       <div><label>WhatsApp Number</label><input name="whatsapp_number" placeholder="+880..."></div>
-      <div><label>OTP Rate (per SMS, $) *</label><input type="number" step="0.0001" name="otp_rate" placeholder="0.0070" required></div>
     </div>
     <button class="btn btn-primary" style="margin-top:14px;">Create User</button>
   </form>

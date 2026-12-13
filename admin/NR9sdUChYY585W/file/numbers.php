@@ -176,7 +176,6 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
     <div class="form-grid">
       <div>
         <label>Country *</label>
-        <input type="search" placeholder="Search country" oninput="filterSelectOptions(this,'uploadCountrySelect')" style="margin-bottom:6px;">
         <select id="uploadCountrySelect" required onchange="filterUploadByCountry()">
           <option value="">Choose Country</option>
           <?php foreach ($countries as $c): ?>
@@ -186,7 +185,6 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
       </div>
       <div>
         <label>Operator *</label>
-        <input type="search" placeholder="Search operator" oninput="filterSelectOptions(this,'uploadOperatorSelect')" style="margin-bottom:6px;">
         <select name="operator_id" id="uploadOperatorSelect" required>
           <option value="">Choose Country first</option>
           <?php foreach ($operators as $o): ?>
@@ -196,7 +194,6 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
       </div>
       <div>
         <label>CLI Range *</label>
-        <input type="search" placeholder="Search CLI Range" oninput="filterSelectOptions(this,'uploadRangeSelect')" style="margin-bottom:6px;">
         <select name="cli_range_id" id="uploadRangeSelect" required>
           <option value="">Choose Country first</option>
           <?php foreach ($ranges as $rg): ?>

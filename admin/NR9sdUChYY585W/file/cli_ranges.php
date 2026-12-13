@@ -133,7 +133,6 @@ renderAdminHeader('CLI Ranges', 'cli-ranges');
     <div class="form-grid">
       <div><label>Range Name (custom) *</label><input name="name" required value="<?= Security::e($editRange['name'] ?? '') ?>" placeholder="e.g. BD Premium Range"></div>
       <div><label>Country *</label>
-        <input type="search" placeholder="Search country" oninput="filterSelectOptions(this,'rangeCountrySelect')" style="margin-bottom:6px;">
         <select name="country_id" id="rangeCountrySelect" required>
           <option value="">Select country</option>
           <?php foreach ($countries as $c): ?>
