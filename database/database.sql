@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS admins (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   email TEXT NOT NULL,
+  username TEXT NULL DEFAULT NULL,
   password_hash TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','blocked')),
   theme_preference TEXT NOT NULL DEFAULT 'light' CHECK (theme_preference IN ('light','dark')),
@@ -189,6 +190,7 @@ CREATE INDEX IF NOT EXISTS idx_alloc_active_expiry ON number_allocations (status
 
 CREATE TABLE IF NOT EXISTS sms_messages (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  smpp_account_id INTEGER NULL DEFAULT NULL,
   provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
   provider_message_id TEXT NULL DEFAULT NULL,
   message_hash TEXT NOT NULL,
@@ -502,6 +504,7 @@ INSERT OR IGNORE INTO payment_methods (name, method_type, status) VALUES
 CREATE TABLE IF NOT EXISTS smpp_accounts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   provider_id INTEGER NOT NULL REFERENCES providers(id) ON DELETE RESTRICT ON UPDATE CASCADE,
+  company_name TEXT NULL DEFAULT NULL,
   label TEXT NOT NULL,
   system_id TEXT NOT NULL,
   password_hash TEXT NOT NULL,
@@ -537,4 +540,15 @@ INSERT OR IGNORE INTO system_settings (setting_key, setting_value) VALUES
   ('smpp_host', ''),
   ('smpp_port', '2775'),
   ('site_logo', ''),
-  ('site_favicon', '');
+  ('site_favicon', ''),
+  ('site_name', '');
+
+CREATE TABLE IF NOT EXISTS smpp_range_rates (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  smpp_account_id INTEGER NOT NULL REFERENCES smpp_accounts(id) ON DELETE CASCADE,
+  cli_range_id INTEGER NOT NULL REFERENCES cli_ranges(id) ON DELETE CASCADE,
+  rate NUMERIC NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE (smpp_account_id, cli_range_id)
+);

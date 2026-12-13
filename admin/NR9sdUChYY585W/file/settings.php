@@ -44,23 +44,44 @@ function saveBrandingImage(array $file, string $kind, string $dir): ?string
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'] ?? '')) {
     $action = (string)($_POST['action'] ?? 'change_password');
-    if ($action === 'change_password') {
+    if ($action === 'save_site_name') {
+        SystemSettings::set('site_name', trim((string)($_POST['site_name'] ?? '')));
+        $msg = 'Website name updated.';
+    } elseif ($action === 'change_password') {
+        $name = trim((string)($_POST['name'] ?? ''));
+        $email = strtolower(trim((string)($_POST['email'] ?? '')));
+        $username = strtolower(trim((string)($_POST['username'] ?? '')));
         $newPass = $_POST['new_password'] ?? '';
-        if (strlen($newPass) < 8) {
+        if ($name === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $err = 'Valid Name and Email are required.';
+        } elseif ($username !== '' && !preg_match('/^[a-z0-9_.\-]{3,32}$/', $username)) {
+            $err = 'Username must be 3-32 characters: letters, numbers, dot, underscore or dash.';
+        } elseif ($newPass !== '' && strlen($newPass) < 8) {
             $err = 'New password must be at least 8 characters.';
         } else {
-            $pdo->prepare("UPDATE admins SET password_hash = ? WHERE id = ?")
-                ->execute([password_hash($newPass, PASSWORD_BCRYPT), $adminId]);
-            $pdo->prepare("INSERT INTO audit_logs (actor_role, actor_id, action, ip_address) VALUES ('admin', ?, 'admin_password_changed', ?)")
-                ->execute([$adminId, $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0']);
-            $msg = 'Super Admin password updated successfully.';
+            try {
+                if ($newPass !== '') {
+                    $pdo->prepare("UPDATE admins SET name=?, email=?, username=?, password_hash=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+                        ->execute([$name, $email, $username !== '' ? $username : null, password_hash($newPass, PASSWORD_BCRYPT), $adminId]);
+                } else {
+                    $pdo->prepare("UPDATE admins SET name=?, email=?, username=?, updated_at=CURRENT_TIMESTAMP WHERE id=?")
+                        ->execute([$name, $email, $username !== '' ? $username : null, $adminId]);
+                }
+                $pdo->prepare("INSERT INTO audit_logs (actor_role, actor_id, action, ip_address) VALUES ('admin', ?, 'admin_account_updated', ?)")
+                    ->execute([$adminId, $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0']);
+                $msg = 'Admin account updated. Log in with the new username/email' . ($newPass !== '' ? ' and password' : '') . ' next time.';
+            } catch (Throwable $e) {
+                $err = 'That email or username is already used by another admin.';
+            }
         }
     } elseif ($action === 'upload_logo' || $action === 'upload_favicon') {
         $kind = $action === 'upload_logo' ? 'logo' : 'favicon';
         $key = $kind === 'logo' ? 'site_logo' : 'site_favicon';
         $name = saveBrandingImage($_FILES[$kind] ?? [], $kind, $brandingDir);
         if ($name === null) {
-            $err = 'Image not accepted. Use PNG, JPG, WEBP or GIF' . ($kind === 'favicon' ? ' or ICO' : '') . ', maximum 2 MB.';
+            $err = !is_dir($brandingDir) || !is_writable($brandingDir)
+                ? 'Upload folder is not writable on the server (uploads/branding). Fix its permission, then try again.'
+                : 'Image not accepted. Use PNG, JPG, WEBP or GIF' . ($kind === 'favicon' ? ' or ICO' : '') . ', maximum 2 MB.';
         } else {
             $old = SystemSettings::get($key, '');
             SystemSettings::set($key, $name);
@@ -81,6 +102,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     }
 }
 
+$adminRow = $pdo->prepare("SELECT name, email, username FROM admins WHERE id = ? LIMIT 1");
+$adminRow->execute([$adminId]);
+$adminRow = $adminRow->fetch() ?: ['name' => '', 'email' => '', 'username' => ''];
 $logoUrl = site_logo_url();
 $faviconUrl = site_favicon_url();
 $logs = $pdo->query("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 60")->fetchAll();
@@ -89,6 +113,16 @@ renderAdminHeader('System Settings & Audit Logs', 'settings');
 ?>
 <?php if ($msg): ?><div class="alert-ok"><?= Security::e($msg) ?></div><?php endif; ?>
 <?php if ($err): ?><div class="alert-err"><?= Security::e($err) ?></div><?php endif; ?>
+
+<div class="card">
+  <h3 style="margin-bottom:12px;">Website Name / Title</h3>
+  <form method="POST" style="display:flex;gap:10px;flex-wrap:wrap;">
+    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+    <input type="hidden" name="action" value="save_site_name">
+    <input type="text" name="site_name" value="<?= Security::e(site_setting('site_name')) ?>" placeholder="SMS MONSTER" style="flex:1;min-width:240px;">
+    <button class="btn btn-primary">Save Name</button>
+  </form>
+</div>
 
 <div class="card">
   <h3 style="margin-bottom:12px;">Logo &amp; Icon</h3>
@@ -131,12 +165,17 @@ renderAdminHeader('System Settings & Audit Logs', 'settings');
 </div>
 
 <div class="card">
-  <h3 style="margin-bottom:12px;">Change Super Admin Password</h3>
-  <form method="POST" style="display:flex;gap:10px;flex-wrap:wrap;">
+  <h3 style="margin-bottom:12px;">Admin Account (Username / Password)</h3>
+  <form method="POST">
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <input type="hidden" name="action" value="change_password">
-    <input type="password" name="new_password" placeholder="New strong password (min 8 chars)" style="flex:1;min-width:240px;" required>
-    <button class="btn btn-primary">Update Password</button>
+    <div class="form-grid">
+      <div><label>Name *</label><input name="name" value="<?= Security::e($adminRow['name']) ?>" required></div>
+      <div><label>Email *</label><input type="email" name="email" value="<?= Security::e($adminRow['email']) ?>" required></div>
+      <div><label>Username (login)</label><input name="username" value="<?= Security::e($adminRow['username'] ?? '') ?>" placeholder="e.g. admin"></div>
+      <div><label>New Password (blank = keep)</label><input type="password" name="new_password" placeholder="Min 8 chars"></div>
+    </div>
+    <button class="btn btn-primary" style="margin-top:14px;">Save Account</button>
   </form>
 </div>
 

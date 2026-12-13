@@ -45,7 +45,8 @@ class SmsSyncService
         string $senderId,
         string $body,
         string $receivedAtUtc,
-        ?string $providerMsgId = null
+        ?string $providerMsgId = null,
+        ?int $smppAccountId = null
     ): bool {
         $pdo = Database::getConnection();
         $cleanNum = str_starts_with($phoneNumber, '+') ? $phoneNumber : '+' . ltrim($phoneNumber, '+');
@@ -88,8 +89,8 @@ class SmsSyncService
         $ins = $pdo->prepare("
             INSERT INTO sms_messages
               (provider_id, provider_message_id, message_hash, number_id, allocation_id, user_id, agent_id,
-               country_id, operator_id, phone_number, sender_id, message_body, extracted_otp, received_at, attribution_status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               country_id, operator_id, phone_number, sender_id, message_body, extracted_otp, received_at, attribution_status, smpp_account_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ");
         $ins->execute([
             $providerId,
@@ -106,7 +107,8 @@ class SmsSyncService
             $body,
             $otp,
             $receivedAtUtc,
-            $status
+            $status,
+            $smppAccountId
         ]);
 
         $smsId = (int)$pdo->lastInsertId();

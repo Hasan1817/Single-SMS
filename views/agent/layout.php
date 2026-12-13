@@ -35,7 +35,7 @@ function renderAgentHeader(string $pageTitle, string $active): void
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="csrf-token" content="<?= Security::e(Security::csrfToken()) ?>">
-<title><?= Security::e($pageTitle) ?> — <?= Security::e(APP_NAME) ?></title>
+<title><?= Security::e($pageTitle) ?> — <?= Security::e(site_name()) ?></title>
 <link rel="stylesheet" href="<?= asset_url('/assets/css/app.css') ?>">
 <script>window.APP_BASE_PATH = <?= json_encode(APP_BASE_PATH) ?>;</script>
 <?= favicon_link_html() ?>
@@ -43,7 +43,7 @@ function renderAgentHeader(string $pageTitle, string $active): void
 <body class="panel-app">
   <div class="sidebar-backdrop" id="sidebarBg" onclick="closeSidebar()"></div>
   <aside class="sidebar" id="agSidebar">
-    <div class="brand"><?= brand_mark_html($ic['chat']) ?><span class="brand-name">SMS <span class="accent">MONSTER</span></span></div>
+    <div class="brand"><?= brand_mark_html($ic['chat']) ?><?= brand_name_html() ?></div>
     <nav class="nav" aria-label="Agent menu">
       <?php foreach ($nav as [$key, $href, $label, $icon]): ?>
       <a href="<?= app_url($href) ?>" class="<?= $active === $key ? 'active' : '' ?>"><?= $ic[$icon] ?><?= $label ?></a>

@@ -16,7 +16,7 @@ require_once __DIR__ . '/env.php';
 class Database
 {
     /** Bump when database/database.sql gains tables/columns. */
-    private const SCHEMA_VERSION = 4;
+    private const SCHEMA_VERSION = 5;
 
     private static ?PDO $instance = null;
     private static int $txDepth = 0;
@@ -89,6 +89,10 @@ class Database
         if ($version < 2) {
             self::backfillDangerSms($pdo);
         }
+        try {
+            $pdo->exec("UPDATE smpp_accounts SET company_name = label WHERE company_name IS NULL OR company_name = ''");
+        } catch (Throwable $e) {
+        }
         $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
     }
 
@@ -98,6 +102,10 @@ class Database
         $wanted = [
             'admins' => [
                 'theme_preference' => "TEXT NOT NULL DEFAULT 'light'",
+                'username' => 'TEXT NULL DEFAULT NULL',
+            ],
+            'smpp_accounts' => [
+                'company_name' => 'TEXT NULL DEFAULT NULL',
             ],
             'agents' => [
                 'theme_preference' => "TEXT NOT NULL DEFAULT 'light'",
@@ -150,6 +158,7 @@ class Database
                 'is_danger' => 'INTEGER NOT NULL DEFAULT 0',
                 'danger_amount' => 'NUMERIC NULL DEFAULT NULL',
                 'danger_currency' => 'TEXT NULL DEFAULT NULL',
+                'smpp_account_id' => 'INTEGER NULL DEFAULT NULL',
             ],
         ];
         foreach ($wanted as $table => $columns) {
@@ -163,6 +172,7 @@ class Database
         foreach ([
             'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_username ON users (username)',
             'CREATE UNIQUE INDEX IF NOT EXISTS uq_users_login_fingerprint ON users (login_key_fingerprint)',
+            'CREATE UNIQUE INDEX IF NOT EXISTS uq_admins_username ON admins (username)',
         ] as $indexSql) {
             try {
                 $pdo->exec($indexSql);

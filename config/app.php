@@ -120,3 +120,22 @@ if (APP_ENV === 'production') {
     error_reporting(E_ALL);
     ini_set('display_errors', '1');
 }
+
+// Website name/title set by the Super Admin (Admin -> Settings).
+// Empty = the default APP_NAME.
+function site_name(): string
+{
+    $name = trim(site_setting('site_name'));
+    return $name !== '' ? $name : APP_NAME;
+}
+
+// Brand name shown next to the logo: the Admin's site name when set,
+// otherwise the default styled SMS MONSTER wordmark.
+function brand_name_html(): string
+{
+    $name = trim(site_setting('site_name'));
+    if ($name !== '') {
+        return '<span class="brand-name">' . htmlspecialchars($name, ENT_QUOTES, 'UTF-8') . '</span>';
+    }
+    return '<span class="brand-name">SMS <span class="accent">MONSTER</span></span>';
+}

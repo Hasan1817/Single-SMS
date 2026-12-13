@@ -108,7 +108,7 @@ if (str_starts_with($route, $adminBase . '/')) {
         'agents'          => 'agents.php',
         'cli-ranges'      => 'cli_ranges.php',
         'agent-withdrawals' => 'agent_withdrawals.php',
-        'providers'       => 'providers.php',
+        'providers'       => 'smpp.php',
         'operators'       => 'operators.php',
         'numbers'         => 'numbers.php',
         'sms-monitor'     => 'sms_monitor.php',

@@ -58,7 +58,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
 
 $countries = $pdo->query("SELECT c.*, (SELECT COUNT(*) FROM operators o WHERE o.country_id=c.id) AS op_count FROM countries c ORDER BY c.name ASC")->fetchAll();
 $providers = $pdo->query("SELECT id, name FROM providers WHERE status='active' ORDER BY name ASC")->fetchAll();
-$operators = $pdo->query("SELECT o.*, c.name AS country_name, p.name AS provider_name, (SELECT COUNT(*) FROM numbers n WHERE n.operator_id=o.id) AS total_numbers, (SELECT COUNT(*) FROM sms_messages s WHERE s.operator_id=o.id) AS total_sms FROM operators o JOIN countries c ON c.id=o.country_id JOIN providers p ON p.id=o.provider_id ORDER BY c.name ASC, o.name ASC")->fetchAll();
+$opSearch = trim((string)($_GET['q'] ?? ''));
+$opWhere = '';
+$opParams = [];
+if ($opSearch !== '') {
+    $opWhere = "WHERE o.name LIKE ? OR c.name LIKE ? OR c.iso_code LIKE ? OR c.calling_code LIKE ? OR p.name LIKE ? OR o.status LIKE ? OR CAST(o.id AS TEXT) = ?";
+    $like = '%' . $opSearch . '%';
+    $opParams = [$like, $like, $like, $like, $like, $like, $opSearch];
+}
+$opStmt = $pdo->prepare("SELECT o.*, c.name AS country_name, p.name AS provider_name, (SELECT COUNT(*) FROM numbers n WHERE n.operator_id=o.id) AS total_numbers, (SELECT COUNT(*) FROM sms_messages s WHERE s.operator_id=o.id) AS total_sms FROM operators o JOIN countries c ON c.id=o.country_id JOIN providers p ON p.id=o.provider_id {$opWhere} ORDER BY c.name ASC, o.name ASC");
+$opStmt->execute($opParams);
+$operators = $opStmt->fetchAll();
 $editCountry = null; $editOp = null;
 foreach ($countries as $c) { if ((int)$c['id'] === (int)($_GET['edit_country'] ?? 0)) { $editCountry = $c; } }
 foreach ($operators as $o) { if ((int)$o['id'] === (int)($_GET['edit_operator'] ?? 0)) { $editOp = $o; } }
@@ -101,7 +111,13 @@ renderAdminHeader('Countries & Operators', 'operators');
 <div><label>Provider Rate ($) *</label><input type="number" step="0.0001" name="provider_rate" value="<?= $editOp ? number_format((float)$editOp['provider_rate'], 4, '.', '') : '' ?>" required></div>
 <div><label>Agent Rate ($) *</label><input type="number" step="0.0001" name="agent_rate" value="<?= $editOp ? number_format((float)$editOp['agent_rate'], 4, '.', '') : '' ?>" required></div>
 </div><button class="btn btn-primary" style="margin-top:14px;">Save Operator</button></form></div>
-<div class="card"><h3 style="margin-bottom:14px;">Operator List</h3><div class="table-wrap"><table>
+<div class="card"><h3 style="margin-bottom:14px;">Operator List</h3>
+<form method="GET" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+  <input type="search" name="q" value="<?= Security::e($_GET['q'] ?? '') ?>" placeholder="Search operator, country, provider, status, ID" style="flex:1;min-width:220px;">
+  <button class="btn btn-primary">Search</button>
+  <?php if (!empty($_GET['q'])): ?><a class="btn btn-outline" href="?">Clear</a><?php endif; ?>
+</form>
+<div class="table-wrap"><table>
 <thead><tr><th>Country</th><th>Operator</th><th>Provider</th><th>Provider Rate</th><th>Agent Rate</th><th>Platform Margin</th><th>Numbers</th><th>SMS</th><th>Status</th><th>Actions</th></tr></thead><tbody>
 <?php foreach ($operators as $o): $margin = (float)$o['provider_rate'] - (float)$o['agent_rate']; ?>
 <tr><td><?= Security::e($o['country_name']) ?></td><td><?= Security::e($o['name']) ?></td><td><?= Security::e($o['provider_name']) ?></td>

@@ -17,7 +17,7 @@ class SmsBillingService
 
             // SMS এবং সংশ্লিষ্ট রেট লোড করা
             $stmt = $pdo->prepare("
-                SELECT s.id, s.provider_id, s.operator_id, s.number_id, s.user_id, s.agent_id, s.is_billed,
+                SELECT s.id, s.provider_id, s.operator_id, s.number_id, s.user_id, s.agent_id, s.is_billed, s.smpp_account_id,
                        o.provider_rate, o.agent_rate, u.otp_rate AS user_rate,
                        n.phone_number, n.country_id AS number_country_id{$numberRangeSelect}
                 FROM sms_messages s
@@ -90,6 +90,23 @@ class SmsBillingService
                 } catch (Throwable $e) {
                     $cliRangeId = null;
                     $currencySymbol = null;
+                }
+            }
+
+            // Main rate from the SMPP operator: when the Admin set a
+            // per-SMS rate for this operator + CLI Range (SMPP page),
+            // that is what the operator pays us for this SMS.
+            if (!empty($row['smpp_account_id']) && $cliRangeId !== null) {
+                try {
+                    $opStmt = $pdo->prepare(
+                        "SELECT rate FROM smpp_range_rates WHERE smpp_account_id = ? AND cli_range_id = ? LIMIT 1"
+                    );
+                    $opStmt->execute([(int)$row['smpp_account_id'], $cliRangeId]);
+                    $opRate = $opStmt->fetchColumn();
+                    if ($opRate !== false) {
+                        $providerRate = round((float)$opRate, 6);
+                    }
+                } catch (Throwable $e) {
                 }
             }
 
@@ -176,8 +193,8 @@ class SmsBillingService
             Database::beginImmediate($pdo);
 
             $stmt = $pdo->prepare("
-                SELECT s.id, s.number_id, s.attribution_status, s.danger_amount,
-                       o.provider_rate, r.currency_symbol
+                SELECT s.id, s.number_id, s.attribution_status, s.danger_amount, s.smpp_account_id,
+                       o.provider_rate, r.id AS range_id, r.currency_symbol
                 FROM sms_messages s
                 LEFT JOIN numbers n ON n.id = s.number_id
                 LEFT JOIN operators o ON o.id = COALESCE(s.operator_id, n.operator_id)
@@ -195,6 +212,19 @@ class SmsBillingService
 
             if ($row['number_id'] !== null && $row['provider_rate'] !== null) {
                 $amount = round((float)$row['provider_rate'], 6);
+                if (!empty($row['smpp_account_id']) && !empty($row['range_id'])) {
+                    try {
+                        $opStmt = $pdo->prepare(
+                            "SELECT rate FROM smpp_range_rates WHERE smpp_account_id = ? AND cli_range_id = ? LIMIT 1"
+                        );
+                        $opStmt->execute([(int)$row['smpp_account_id'], (int)$row['range_id']]);
+                        $opRate = $opStmt->fetchColumn();
+                        if ($opRate !== false) {
+                            $amount = round((float)$opRate, 6);
+                        }
+                    } catch (Throwable $e) {
+                    }
+                }
                 $currency = $row['currency_symbol'] ?: '$';
                 $pdo->prepare(
                     "UPDATE sms_messages SET is_danger = 1, danger_amount = ?, danger_currency = ? WHERE id = ?"

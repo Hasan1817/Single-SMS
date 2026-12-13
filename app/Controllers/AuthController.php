@@ -101,9 +101,9 @@ class AuthController
 
         $pdo = Database::getConnection();
 
-        // 1) Super Admin (email + password)
-        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM admins WHERE email = ? LIMIT 1");
-        $stmt->execute([$identLower]);
+        // 1) Super Admin (email or username + password)
+        $stmt = $pdo->prepare("SELECT id, name, password_hash, status FROM admins WHERE email = ? OR username = ? LIMIT 1");
+        $stmt->execute([$identLower, $identLower]);
         $admin = $stmt->fetch();
         if ($admin && $admin['status'] === 'active' && password_verify($password, $admin['password_hash'])) {
             self::recordAttempt('login', $identLower, true);

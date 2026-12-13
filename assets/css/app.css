@@ -427,3 +427,10 @@ body.auth-page {
 @media (prefers-reduced-motion: reduce) {
   .drawer, .sidebar, .toast { transition: none; }
 }
+
+/* Long-press / right-click copy works everywhere (mobile included). */
+body { -webkit-touch-callout: default; }
+body, td, th, p, span, div, h1, h2, h3, h4, label, a {
+  -webkit-user-select: text;
+  user-select: text;
+}

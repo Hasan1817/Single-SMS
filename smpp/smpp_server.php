@@ -323,7 +323,9 @@ function smpp_handle_message(array &$client, int $commandId, int $sequence, stri
                 '+' . $destDigits,
                 $sender,
                 $text,
-                gmdate('Y-m-d H:i:s')
+                gmdate('Y-m-d H:i:s'),
+                null,
+                (int)$client['account']['id']
             );
             $client['messages']++;
             $pdo = Database::getConnection();

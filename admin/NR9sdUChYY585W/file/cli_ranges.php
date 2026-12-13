@@ -57,6 +57,23 @@ if ($tableReady && $_SERVER['REQUEST_METHOD'] === 'POST') {
                     $err = 'Could not save the CLI Range. Please check the values and try again.';
                 }
             }
+        } elseif ($action === 'delete_range') {
+            $id = (int)($_POST['range_id'] ?? 0);
+            $refs = 0;
+            foreach (['numbers', 'billing_events', 'agent_range_rates'] as $t) {
+                try {
+                    $st = $pdo->prepare("SELECT COUNT(*) FROM {$t} WHERE cli_range_id = ?");
+                    $st->execute([$id]);
+                    $refs += (int)$st->fetchColumn();
+                } catch (Throwable $e) {
+                }
+            }
+            if ($refs > 0) {
+                $err = 'This CLI Range has numbers or billing history, so it cannot be deleted. Use Disable instead.';
+            } else {
+                $pdo->prepare("DELETE FROM cli_ranges WHERE id = ?")->execute([$id]);
+                $msg = "CLI Range #{$id} deleted.";
+            }
         } elseif ($action === 'toggle_status') {
             $id = (int)($_POST['range_id'] ?? 0);
             $newStatus = (($_POST['new_status'] ?? '') === 'disabled') ? 'disabled' : 'active';
@@ -73,14 +90,25 @@ $ranges = [];
 $editRange = null;
 if ($tableReady) {
     $countries = $pdo->query("SELECT id, name, calling_code FROM countries WHERE status = 'active' ORDER BY name ASC")->fetchAll();
-    $ranges = $pdo->query("
+    $rangeSearch = trim((string)($_GET['q'] ?? ''));
+    $rangeWhere = '';
+    $rangeParams = [];
+    if ($rangeSearch !== '') {
+        $rangeWhere = "WHERE r.name LIKE ? OR c.name LIKE ? OR r.prefix LIKE ? OR CAST(r.id AS TEXT) = ?";
+        $like = '%' . $rangeSearch . '%';
+        $rangeParams = [$like, $like, $like, $rangeSearch];
+    }
+    $rangeStmt = $pdo->prepare("
         SELECT r.*, c.name AS country_name,
           (SELECT COUNT(*) FROM numbers n WHERE REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%') AS numbers_count,
           (SELECT COUNT(*) FROM billing_events b WHERE b.cli_range_id = r.id) AS billed_sms
         FROM cli_ranges r
         JOIN countries c ON c.id = r.country_id
+        {$rangeWhere}
         ORDER BY r.id DESC
-    ")->fetchAll();
+    ");
+    $rangeStmt->execute($rangeParams);
+    $ranges = $rangeStmt->fetchAll();
     $editId = (int)($_GET['edit'] ?? 0);
     if ($editId > 0) {
         $st = $pdo->prepare("SELECT * FROM cli_ranges WHERE id = ? LIMIT 1");
@@ -105,7 +133,8 @@ renderAdminHeader('CLI Ranges', 'cli-ranges');
     <div class="form-grid">
       <div><label>Range Name (custom) *</label><input name="name" required value="<?= Security::e($editRange['name'] ?? '') ?>" placeholder="e.g. BD Premium Range"></div>
       <div><label>Country *</label>
-        <select name="country_id" required>
+        <input type="search" placeholder="Search country" oninput="filterSelectOptions(this,'rangeCountrySelect')" style="margin-bottom:6px;">
+        <select name="country_id" id="rangeCountrySelect" required>
           <option value="">Select country</option>
           <?php foreach ($countries as $c): ?>
           <option value="<?= (int)$c['id'] ?>" <?= (int)($editRange['country_id'] ?? 0) === (int)$c['id'] ? 'selected' : '' ?>><?= Security::e($c['name']) ?> (+<?= Security::e($c['calling_code']) ?>)</option>
@@ -138,6 +167,11 @@ renderAdminHeader('CLI Ranges', 'cli-ranges');
 
 <div class="card">
   <h3 style="margin-bottom:14px;">All CLI Ranges</h3>
+  <form method="GET" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+    <input type="search" name="q" value="<?= Security::e($_GET['q'] ?? '') ?>" placeholder="Search range name, country, prefix, ID" style="flex:1;min-width:220px;">
+    <button class="btn btn-primary">Search</button>
+    <?php if (!empty($_GET['q'])): ?><a class="btn btn-outline" href="?">Clear</a><?php endif; ?>
+  </form>
   <div class="table-wrap">
     <table>
       <thead><tr><th>ID</th><th>Range Name</th><th>Country</th><th>Prefix</th><th>Agent Rate / SMS</th><th>Numbers</th><th>Billed SMS</th><th>Status</th><th>Action</th></tr></thead>
@@ -161,6 +195,12 @@ renderAdminHeader('CLI Ranges', 'cli-ranges');
               <input type="hidden" name="new_status" value="<?= $r['status'] === 'active' ? 'disabled' : 'active' ?>">
               <button class="btn btn-outline" type="submit"><?= $r['status'] === 'active' ? 'Disable' : 'Enable' ?></button>
             </form>
+            <form method="POST" style="display:inline;" onsubmit="return confirm('Delete this CLI Range?');">
+              <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
+              <input type="hidden" name="action" value="delete_range">
+              <input type="hidden" name="range_id" value="<?= (int)$r['id'] ?>">
+              <button class="btn btn-danger" type="submit">Delete</button>
+            </form>
           </td>
         </tr>
         <?php endforeach; ?>
@@ -170,6 +210,13 @@ renderAdminHeader('CLI Ranges', 'cli-ranges');
   </div>
 </div>
 <script>
+function filterSelectOptions(input, selectId) {
+  var q = input.value.toLowerCase();
+  var sel = document.getElementById(selectId);
+  Array.from(sel.options).forEach(function (o) {
+    o.hidden = q !== '' && o.value !== '' && !o.textContent.toLowerCase().includes(q);
+  });
+}
 document.getElementById('currencySelect').addEventListener('change', function () {
   document.getElementById('currencyCustomWrap').style.display = this.value === 'custom' ? '' : 'none';
 });

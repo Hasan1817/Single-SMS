@@ -101,8 +101,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
     }
 }
 
+$countries = $pdo->query("SELECT id, name, calling_code FROM countries WHERE status='active' ORDER BY name ASC")->fetchAll();
 $operators = $pdo->query("
-    SELECT o.id, o.name, c.name AS country_name
+    SELECT o.id, o.name, o.country_id, c.name AS country_name
     FROM operators o JOIN countries c ON c.id = o.country_id
     WHERE o.status='active' ORDER BY c.name ASC, o.name ASC
 ")->fetchAll();
@@ -111,7 +112,7 @@ $ranges = [];
 $rangeInventory = [];
 try {
     $ranges = $pdo->query("
-        SELECT r.id, r.name, r.prefix, r.currency_symbol, r.agent_rate, c.name AS country_name
+        SELECT r.id, r.name, r.prefix, r.currency_symbol, r.agent_rate, r.country_id, c.name AS country_name
         FROM cli_ranges r JOIN countries c ON c.id = r.country_id
         WHERE r.status = 'active' ORDER BY c.name ASC, r.name ASC
     ")->fetchAll();
@@ -174,20 +175,32 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <div class="form-grid">
       <div>
-        <label>Select Country / Operator *</label>
-        <select name="operator_id" required>
-          <option value="">Choose Operator</option>
+        <label>Country *</label>
+        <input type="search" placeholder="Search country" oninput="filterSelectOptions(this,'uploadCountrySelect')" style="margin-bottom:6px;">
+        <select id="uploadCountrySelect" required onchange="filterUploadByCountry()">
+          <option value="">Choose Country</option>
+          <?php foreach ($countries as $c): ?>
+            <option value="<?= (int)$c['id'] ?>"><?= Security::e($c['name']) ?> (+<?= Security::e($c['calling_code']) ?>)</option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div>
+        <label>Operator *</label>
+        <input type="search" placeholder="Search operator" oninput="filterSelectOptions(this,'uploadOperatorSelect')" style="margin-bottom:6px;">
+        <select name="operator_id" id="uploadOperatorSelect" required>
+          <option value="">Choose Country first</option>
           <?php foreach ($operators as $o): ?>
-            <option value="<?= $o['id'] ?>"><?= Security::e($o['country_name']) ?> — <?= Security::e($o['name']) ?></option>
+            <option value="<?= (int)$o['id'] ?>" data-country="<?= (int)$o['country_id'] ?>" hidden><?= Security::e($o['name']) ?></option>
           <?php endforeach; ?>
         </select>
       </div>
       <div>
         <label>CLI Range *</label>
-        <select name="cli_range_id" required>
-          <option value="">Choose CLI Range</option>
+        <input type="search" placeholder="Search CLI Range" oninput="filterSelectOptions(this,'uploadRangeSelect')" style="margin-bottom:6px;">
+        <select name="cli_range_id" id="uploadRangeSelect" required>
+          <option value="">Choose Country first</option>
           <?php foreach ($ranges as $rg): ?>
-            <option value="<?= (int)$rg['id'] ?>"><?= Security::e($rg['country_name']) ?> — <?= Security::e($rg['name']) ?> (<?= Security::e($rg['prefix']) ?>, <?= Security::e($rg['currency_symbol']) ?><?= number_format((float)$rg['agent_rate'], 4) ?>/SMS)</option>
+            <option value="<?= (int)$rg['id'] ?>" data-country="<?= (int)$rg['country_id'] ?>" hidden><?= Security::e($rg['name']) ?> (<?= Security::e($rg['prefix']) ?>, <?= Security::e($rg['currency_symbol']) ?><?= number_format((float)$rg['agent_rate'], 4) ?>/SMS)</option>
           <?php endforeach; ?>
         </select>
       </div>
@@ -199,4 +212,30 @@ renderAdminHeader('Bulk Number TXT Upload', 'numbers');
     <button class="btn btn-primary" style="margin-top:14px;">Upload & Import Numbers</button>
   </form>
 </div>
+<script>
+function filterSelectOptions(input, selectId) {
+  var q = input.value.toLowerCase();
+  var sel = document.getElementById(selectId);
+  Array.from(sel.options).forEach(function (o) {
+    if (o.value === '') return;
+    var countryOk = !o.hasAttribute('data-country') || o.getAttribute('data-country') === document.getElementById('uploadCountrySelect').value;
+    o.hidden = !countryOk || (q !== '' && !o.textContent.toLowerCase().includes(q));
+  });
+}
+// Only the selected country's operators and CLI Ranges are shown.
+function filterUploadByCountry() {
+  var countryId = document.getElementById('uploadCountrySelect').value;
+  ['uploadOperatorSelect', 'uploadRangeSelect'].forEach(function (id) {
+    var sel = document.getElementById(id);
+    sel.value = '';
+    Array.from(sel.options).forEach(function (o) {
+      if (o.value === '') {
+        o.textContent = countryId === '' ? 'Choose Country first' : 'Choose';
+        return;
+      }
+      o.hidden = o.getAttribute('data-country') !== countryId;
+    });
+  });
+}
+</script>
 <?php renderAdminFooter(); ?>
