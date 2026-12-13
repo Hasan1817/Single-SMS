@@ -78,6 +78,15 @@ class Database
             return;
         }
 
+        // Data safety: before ANY database update, keep an automatic
+        // backup copy of the existing database (all users, balances and
+        // income). The update itself only ADDS tables/columns — it
+        // never deletes or rewrites existing data — and this backup is
+        // the extra guarantee if anything ever goes wrong.
+        if ($version > 0) {
+            self::backupBeforeMigration($pdo, $version);
+        }
+
         $sql = file_get_contents(dirname(__DIR__) . '/database/database.sql');
         if ($sql === false) {
             throw new RuntimeException('Database schema file not found.');
@@ -94,6 +103,36 @@ class Database
         } catch (Throwable $e) {
         }
         $pdo->exec('PRAGMA user_version = ' . self::SCHEMA_VERSION);
+    }
+
+    /**
+     * Copy the current database into storage/backups/ before a schema
+     * update runs. Keeps the newest 10 backups. Never blocks the update
+     * if the backup itself fails.
+     */
+    private static function backupBeforeMigration(PDO $pdo, int $fromVersion): void
+    {
+        try {
+            $backupDir = dirname(self::dbPath()) . '/backups';
+            if (!is_dir($backupDir)) {
+                @mkdir($backupDir, 0775, true);
+            }
+            if (!is_dir($backupDir) || !is_writable($backupDir)) {
+                return;
+            }
+            $name = 'database-v' . $fromVersion . '-to-v' . self::SCHEMA_VERSION
+                . '-' . date('Ymd-His') . '.sqlite';
+            $target = $backupDir . '/' . $name;
+            $pdo->exec("VACUUM INTO " . $pdo->quote($target));
+            // Keep only the newest 10 backups.
+            $files = glob($backupDir . '/database-*.sqlite') ?: [];
+            sort($files);
+            while (count($files) > 10) {
+                @unlink(array_shift($files));
+            }
+        } catch (Throwable $e) {
+            error_log('Database backup before update failed: ' . $e->getMessage());
+        }
     }
 
     /** Columns added after a table first shipped (older database files). */
