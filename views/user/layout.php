@@ -5,12 +5,6 @@ function renderUserHeader(string $pageTitle, string $active): void
 {
     $pdo = Database::getConnection();
     $uid = (int)($_SESSION['auth_id'] ?? 0);
-    $unread = 0;
-    if ($uid > 0 && ($_SESSION['auth_role'] ?? '') === 'user') {
-        $s = $pdo->prepare("SELECT COUNT(*) FROM notifications WHERE recipient_role='user' AND recipient_id=? AND is_read=0");
-        $s->execute([$uid]);
-        $unread = (int)$s->fetchColumn();
-    }
     $ic = [
         'menu'  => '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>',
         'bell'  => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>',
@@ -30,7 +24,6 @@ function renderUserHeader(string $pageTitle, string $active): void
         ['profile',       '/profile',       'Profile',         'user'],
         ['bank',          '/bank',          'Bank / Payment',  'card'],
         ['transactions',  '/transactions',  'Transactions',    'list'],
-        ['notifications', '/notifications', 'Notifications',   'bell'],
     ];
 ?>
 <!DOCTYPE html>
@@ -52,7 +45,6 @@ function renderUserHeader(string $pageTitle, string $active): void
     </div>
     <div class="h-right">
       <button type="button" class="icon-btn theme-toggle" onclick="toggleTheme()" aria-label="Change background color" title="Change background color"><?= $ic['sun'] ?><?= $ic['moon'] ?><span class="icon-label theme-label"><?= app_theme() === 'dark' ? 'Dark' : 'White' ?></span></button>
-      <a href="<?= app_url('/notifications') ?>" class="icon-btn" aria-label="Notifications"><?= $ic['bell'] ?><?php if($unread>0): ?><span class="notif-dot"><?= $unread ?></span><?php endif; ?></a>
       <a href="<?= app_url('/profile') ?>" class="icon-btn"><?= $ic['user'] ?><span class="icon-label">Profile</span></a>
     </div>
   </header>

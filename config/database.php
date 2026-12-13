@@ -16,7 +16,7 @@ require_once __DIR__ . '/env.php';
 class Database
 {
     /** Bump when database/database.sql gains tables/columns. */
-    private const SCHEMA_VERSION = 6;
+    private const SCHEMA_VERSION = 7;
 
     private static ?PDO $instance = null;
     private static int $txDepth = 0;
@@ -134,6 +134,7 @@ class Database
             ],
             'numbers' => [
                 'cli_range_id' => 'INTEGER NULL DEFAULT NULL',
+                'last_used_at' => 'TEXT NULL DEFAULT NULL',
             ],
             'number_upload_batches' => [
                 'cli_range_id' => 'INTEGER NULL DEFAULT NULL',

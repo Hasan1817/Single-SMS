@@ -4,31 +4,50 @@ require_once __DIR__ . '/layout.php';
 
 $pdo = Database::getConnection();
 $countries = $pdo->query("SELECT id, name, calling_code FROM countries WHERE status = 'active' ORDER BY name ASC")->fetchAll();
+// All ranges are loaded with the page, so selecting a country shows its
+// CLI Ranges instantly with no server round-trip.
+$allRanges = [];
+try {
+    $allRanges = $pdo->query("
+        SELECT r.id, r.country_id, r.name,
+          (SELECT COUNT(*) FROM numbers n
+           WHERE n.country_id = r.country_id
+             AND ((n.status = 'available' AND n.last_used_at IS NULL)
+                  OR (n.status IN ('available','used','allocated') AND n.last_used_at <= datetime('now', '-6 hours')))
+             AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%'))) AS available_count
+        FROM cli_ranges r
+        WHERE r.status = 'active'
+        ORDER BY r.name ASC
+    ")->fetchAll();
+} catch (Throwable $e) {
+}
 $csrf = Security::csrfToken();
 
 renderUserHeader('Dashboard', 'dashboard');
 ?>
 
 <div class="card">
-  <div style="margin-bottom:12px;">
-    <label>Search Country / CLI Range</label>
-    <input type="search" id="selectSearch" placeholder="Type to filter country and CLI Range lists..." autocomplete="off">
-  </div>
-  <div style="margin-bottom:12px;">
-    <label>Country</label>
-    <select id="countrySelect">
-      <option value="">Select Country</option>
-      <?php foreach ($countries as $c): ?>
-        <option value="<?= $c['id'] ?>"><?= Security::e($c['name']) ?> (<?= Security::e($c['calling_code']) ?>)</option>
-      <?php endforeach; ?>
-    </select>
-  </div>
-
-  <div style="margin-bottom:6px;">
-    <label>CLI Range</label>
-    <select id="rangeSelect" disabled>
-      <option value="">Select CLI Range</option>
-    </select>
+  <div class="get-grid">
+    <div>
+      <label>Country</label>
+      <div class="search-select" id="countryBox">
+        <button type="button" class="search-select-btn" id="countryBtn"><span>Select Country</span></button>
+        <div class="search-select-panel">
+          <input type="search" class="search-select-search" placeholder="Search country..." autocomplete="off">
+          <div class="search-select-list"></div>
+        </div>
+      </div>
+    </div>
+    <div>
+      <label>CLI Range</label>
+      <div class="search-select" id="rangeBox">
+        <button type="button" class="search-select-btn" id="rangeBtn"><span>Select CLI Range</span></button>
+        <div class="search-select-panel">
+          <input type="search" class="search-select-search" placeholder="Search CLI Range..." autocomplete="off">
+          <div class="search-select-list"></div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div class="radio-row">
@@ -51,9 +70,9 @@ renderUserHeader('Dashboard', 'dashboard');
   </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Number</th><th>OTP</th><th>Country / Range</th><th>Received</th><th>Status</th></tr></thead>
+      <thead><tr><th>Number</th><th>OTP</th><th>Country / Range</th><th>Received</th></tr></thead>
       <tbody id="myNumbersBody">
-        <tr><td colspan="5" style="color:var(--muted);font-size:13px;">Loading your numbers...</td></tr>
+        <tr><td colspan="4" style="color:var(--muted);font-size:13px;">Loading your numbers...</td></tr>
       </tbody>
     </table>
   </div>
@@ -61,27 +80,75 @@ renderUserHeader('Dashboard', 'dashboard');
   <div id="myNumbersInfo" style="text-align:center;color:var(--muted);font-size:13px;margin-top:8px;"></div>
 </div>
 
-<?php require __DIR__ . '/../partials/live_terminal.php'; ?>
-
 <script>
 const CSRF = <?= json_encode($csrf) ?>;
-const countryEl = document.getElementById('countrySelect');
-const rangeEl = document.getElementById('rangeSelect');
+const COUNTRIES = <?= json_encode(array_map(static fn($c) => ['id' => (int)$c['id'], 'label' => $c['name'] . ' (' . $c['calling_code'] . ')'], $countries)) ?>;
+const RANGES = <?= json_encode(array_map(static fn($r) => ['id' => (int)$r['id'], 'country_id' => (int)$r['country_id'], 'label' => $r['name'] . ' (' . (int)$r['available_count'] . ' available)'], $allRanges)) ?>;
 const getBtn = document.getElementById('getBtn');
 const getStatus = document.getElementById('getStatus');
 const bodyEl = document.getElementById('myNumbersBody');
 const pagerEl = document.getElementById('myNumbersPager');
 const infoEl = document.getElementById('myNumbersInfo');
+const COPY_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
 
 let currentPage = 1;
 let totalRecords = 0;
 const PER_PAGE = 20;
-let cooldownTimer = null;
 let knownOtps = {};
+let selectedCountry = '';
+let selectedRange = '';
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
+
+/* Searchable dropdown: tap to open, type to search, tap to select. */
+function makeSearchSelect(boxId, placeholder, onSelect) {
+  const box = document.getElementById(boxId);
+  const btn = box.querySelector('.search-select-btn');
+  const panel = box.querySelector('.search-select-panel');
+  const search = box.querySelector('.search-select-search');
+  const list = box.querySelector('.search-select-list');
+  let items = [];
+  let value = '';
+
+  function render() {
+    const q = search.value.trim().toLowerCase();
+    const shown = items.filter(it => q === '' || it.label.toLowerCase().includes(q));
+    list.innerHTML = shown.length
+      ? shown.map(it => '<button type="button" class="search-select-item' + (String(it.id) === String(value) ? ' selected' : '') + '" data-id="' + it.id + '">' + esc(it.label) + '</button>').join('')
+      : '<div class="search-select-empty">Nothing found</div>';
+    list.querySelectorAll('.search-select-item').forEach(el => {
+      el.addEventListener('click', () => {
+        value = el.getAttribute('data-id');
+        btn.querySelector('span').textContent = el.textContent;
+        box.classList.remove('open');
+        onSelect(value);
+      });
+    });
+  }
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.search-select.open').forEach(b => { if (b !== box) b.classList.remove('open'); });
+    box.classList.toggle('open');
+    if (box.classList.contains('open')) { search.value = ''; render(); search.focus(); }
+  });
+  search.addEventListener('input', render);
+  document.addEventListener('click', e => { if (!box.contains(e.target)) box.classList.remove('open'); });
+  return {
+    setItems(next) { items = next; value = ''; btn.querySelector('span').textContent = placeholder; render(); },
+    get value() { return value; }
+  };
+}
+
+const rangeSelect = makeSearchSelect('rangeBox', 'Select CLI Range', v => { selectedRange = v; });
+const countrySelect = makeSearchSelect('countryBox', 'Select Country', v => {
+  selectedCountry = v;
+  selectedRange = '';
+  // Instant: ranges were loaded with the page, no waiting for the server.
+  rangeSelect.setItems(RANGES.filter(r => String(r.country_id) === String(v)));
+});
+countrySelect.setItems(COUNTRIES);
+rangeSelect.setItems([]);
 
 function timeAgo(ts) {
   if (!ts) return 'Waiting SMS';
@@ -94,85 +161,34 @@ function timeAgo(ts) {
   return Math.floor(sec / 86400) + ' days ago';
 }
 
-function startCooldown(seconds) {
-  clearInterval(cooldownTimer);
-  let left = seconds;
-  if (left <= 0) {
-    getBtn.disabled = false;
-    getBtn.textContent = 'GET';
-    return;
-  }
-  getBtn.disabled = true;
-  getBtn.textContent = 'Wait ' + left + 's';
-  cooldownTimer = setInterval(() => {
-    left--;
-    if (left <= 0) {
-      clearInterval(cooldownTimer);
-      getBtn.disabled = false;
-      getBtn.textContent = 'GET';
-    } else {
-      getBtn.textContent = 'Wait ' + left + 's';
-    }
-  }, 1000);
-}
-
-async function loadRanges() {
-  const cid = countryEl.value;
-  rangeEl.innerHTML = '<option value="">Loading...</option>';
-  rangeEl.disabled = true;
-  if (!cid) { rangeEl.innerHTML = '<option value="">Select CLI Range</option>'; return; }
-
-  const res = await fetch('<?= app_url('/api/ranges') ?>?country_id=' + encodeURIComponent(cid));
-  const data = await res.json();
-  rangeEl.innerHTML = '<option value="">Select CLI Range</option>';
-  (data.ranges || []).forEach(rg => {
-    const opt = document.createElement('option');
-    opt.value = rg.id;
-    opt.textContent = rg.name + ' (' + rg.available_count + ' available)';
-    rangeEl.appendChild(opt);
-  });
-  rangeEl.disabled = false;
-}
-countryEl.addEventListener('change', loadRanges);
-
 getBtn.addEventListener('click', async () => {
-  const cid = countryEl.value;
-  const rid = rangeEl.value;
   const fmt = document.querySelector('input[name="num_format"]:checked').value;
-  if (!cid || !rid) {
+  if (!selectedCountry || !selectedRange) {
     getStatus.innerHTML = '<span style="color:#f87171;">Please select both Country and CLI Range.</span>';
     return;
   }
-
   getBtn.disabled = true;
   getBtn.textContent = 'Getting Number...';
   getStatus.textContent = '';
-
   const fd = new FormData();
   fd.append('_csrf', CSRF);
-  fd.append('range_id', rid);
+  fd.append('range_id', selectedRange);
   fd.append('format', fmt);
-
   try {
     const res = await fetch('<?= app_url('/api/get-number') ?>', { method: 'POST', body: fd });
     const data = await res.json();
     if (data.ok) {
       getStatus.innerHTML = '<span style="color:#34d399;">Number Allocated: ' + esc(data.display) + '</span>';
-      // One number taken — the next one needs a 20 second wait.
-      startCooldown(data.wait_seconds || 20);
-      currentPage = 1;
+      currentPage = 1; // newest number always on top
       loadMyNumbers();
-      loadRanges();
     } else {
       getStatus.innerHTML = '<span style="color:#f87171;">' + esc(data.message || 'No Available Number') + '</span>';
-      if (data.wait_seconds) startCooldown(data.wait_seconds);
-      else { getBtn.disabled = false; getBtn.textContent = 'GET'; }
     }
   } catch (e) {
     getStatus.innerHTML = '<span style="color:#f87171;">Network error.</span>';
-    getBtn.disabled = false;
-    getBtn.textContent = 'GET';
   }
+  getBtn.disabled = false;
+  getBtn.textContent = 'GET';
 });
 
 function renderPager() {
@@ -202,19 +218,18 @@ async function loadMyNumbers() {
     totalRecords = data.total || 0;
 
     if (items.length === 0) {
-      bodyEl.innerHTML = '<tr><td colspan="5" style="color:var(--muted);font-size:13px;">No numbers allocated yet. Select Country & CLI Range above and click GET.</td></tr>';
+      bodyEl.innerHTML = '<tr><td colspan="4" style="color:var(--muted);font-size:13px;">No numbers allocated yet. Select Country & CLI Range above and click GET.</td></tr>';
     } else {
       bodyEl.innerHTML = items.map(n => {
         const isNew = knownOtps[n.display_number] && knownOtps[n.display_number] !== (n.latest_otp || '') && n.latest_otp;
         knownOtps[n.display_number] = n.latest_otp || '';
         return '<tr' + (isNew ? ' style="background:rgba(16,185,129,.08);"' : '') + '>' +
-          '<td><strong style="cursor:pointer;" onclick="copyText(\'' + esc(n.display_number) + '\', \'Number\')">' + esc(n.display_number) + '</strong></td>' +
+          '<td><strong>' + esc(n.display_number) + '</strong> <button type="button" class="copy-btn" title="Copy number" onclick="copyText(\'' + esc(n.display_number) + '\', \'Number\')">' + COPY_ICON + '</button></td>' +
           '<td>' + (n.latest_otp
-            ? '<strong style="color:#10b981;font-size:16px;">' + esc(n.latest_otp) + '</strong> <button class="btn-sm" onclick="copyText(\'' + esc(n.latest_otp) + '\', \'OTP\')">Copy</button>'
+            ? '<strong style="color:#10b981;font-size:16px;">' + esc(n.latest_otp) + '</strong> <button type="button" class="copy-btn" title="Copy OTP" onclick="copyText(\'' + esc(n.latest_otp) + '\', \'OTP\')">' + COPY_ICON + '</button>' + (isNew ? ' <span class="exp-badge">NEW SMS</span>' : '')
             : '<span style="color:var(--muted);">------</span>') + '</td>' +
           '<td>' + esc(n.country_name) + '<br><small style="color:var(--cyan);">' + esc(n.range_name || n.operator_name || '') + '</small></td>' +
           '<td>' + esc(timeAgo(n.last_time || n.allocated_at)) + '</td>' +
-          '<td><span class="exp-badge">' + esc(n.reservation_label) + '</span>' + (isNew ? ' <span class="exp-badge">NEW SMS</span>' : '') + '</td>' +
         '</tr>';
       }).join('');
     }
@@ -223,20 +238,8 @@ async function loadMyNumbers() {
     const to = Math.min(totalRecords, currentPage * PER_PAGE);
     infoEl.textContent = 'Showing ' + from + ' to ' + to + ' of ' + totalRecords + ' records.';
     renderPager();
-
-    // If the server still has a cooldown running (page reload), show it on the button.
-    if (data.cooldown_seconds && data.cooldown_seconds > 0 && !getBtn.disabled) {
-      startCooldown(data.cooldown_seconds);
-    }
   } catch (e) {}
 }
-
-document.getElementById('selectSearch').addEventListener('input', function () {
-  const q = this.value.toLowerCase();
-  [countryEl, rangeEl].forEach(sel => {
-    Array.from(sel.options).forEach(o => { o.hidden = q !== '' && o.value !== '' && !o.textContent.toLowerCase().includes(q); });
-  });
-});
 
 loadMyNumbers();
 // Live updates arrive over SSE below; this slower poll is only a fallback

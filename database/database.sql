@@ -163,6 +163,7 @@ CREATE TABLE IF NOT EXISTS numbers (
   phone_number TEXT NOT NULL,
   local_number TEXT NOT NULL,
   status TEXT NOT NULL DEFAULT 'available' CHECK (status IN ('available','allocated','used','expired','released','disabled','archived')),
+  last_used_at TEXT NULL DEFAULT NULL,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (phone_number)

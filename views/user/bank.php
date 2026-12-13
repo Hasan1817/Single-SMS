@@ -7,29 +7,12 @@ $uid = (int)$_SESSION['auth_id'];
 $agentId = (int)$_SESSION['agent_id'];
 $msg = ''; $err = '';
 
-$uRow = $pdo->prepare("SELECT email FROM users WHERE id = ?");
-$uRow->execute([$uid]);
-$userEmail = (string)$uRow->fetchColumn();
-
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'] ?? '')) {
     $action = $_POST['action'] ?? '';
 
-    if ($action === 'send_otp') {
-        $otp = (string)random_int(100000, 999999);
-        $pdo->prepare("INSERT INTO email_otps (user_id, email, otp_hash, purpose, expires_at) VALUES (?, ?, ?, 'bank_update', datetime('now', '+10 minutes'))")
-            ->execute([$uid, $userEmail, password_hash($otp, PASSWORD_BCRYPT)]);
-        @mail($userEmail, 'SMS MONSTER Bank Verification OTP', "Your verification OTP is: {$otp} (Valid 10 minutes)");
-        $msg = "Verification OTP sent to {$userEmail}.";
-    }
-
     if ($action === 'save_bank' || $action === 'edit_bank') {
         $methodId = (int)($_POST['payment_method_id'] ?? 0);
-        $otpCode  = trim($_POST['email_otp'] ?? '');
         $accId    = (int)($_POST['payment_account_id'] ?? 0);
-
-        $oStmt = $pdo->prepare("SELECT id, otp_hash FROM email_otps WHERE user_id=? AND purpose='bank_update' AND used_at IS NULL AND expires_at > CURRENT_TIMESTAMP ORDER BY id DESC LIMIT 1");
-        $oStmt->execute([$uid]);
-        $otpRow = $oStmt->fetch();
 
         $methodRow = null;
         if ($methodId > 0) {
@@ -39,34 +22,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
         }
         $collected = $methodRow ? PaymentFields::collect($methodRow, $_POST) : ['ok' => false, 'error' => 'Select Payment Method and enter account details.'];
 
-        if (!$otpRow || !password_verify($otpCode, $otpRow['otp_hash'])) {
-            $err = 'Invalid or expired Email OTP.';
-        } elseif (!$collected['ok']) {
+        if (!$collected['ok']) {
             $err = $collected['error'];
         } else {
             $details = $collected['summary'];
             $detailsJson = json_encode($collected['values'], JSON_UNESCAPED_UNICODE);
-            $pdo->prepare("UPDATE email_otps SET used_at = CURRENT_TIMESTAMP WHERE id = ?")->execute([$otpRow['id']]);
             try {
                 if ($action === 'edit_bank' && $accId > 0) {
                     $pdo->prepare("UPDATE user_payment_accounts SET payment_method_id=?, account_details=?, payment_details=?, is_verified=1 WHERE id=? AND user_id=?")
                         ->execute([$methodId, $details, $detailsJson, $accId, $uid]);
-                    $msg = 'Payment account updated and verified.';
+                    $msg = 'Payment account updated.';
                 } else {
                     $pdo->prepare("INSERT INTO user_payment_accounts (user_id, payment_method_id, account_details, payment_details, is_verified) VALUES (?, ?, ?, ?, 1)")
                         ->execute([$uid, $methodId, $details, $detailsJson]);
-                    $msg = 'Payment account verified and saved.';
+                    $msg = 'Payment account saved.';
                 }
             } catch (Throwable $e) {
                 // Older database without payment_details: save summary only.
                 if ($action === 'edit_bank' && $accId > 0) {
                     $pdo->prepare("UPDATE user_payment_accounts SET payment_method_id=?, account_details=?, is_verified=1 WHERE id=? AND user_id=?")
                         ->execute([$methodId, $details, $accId, $uid]);
-                    $msg = 'Payment account updated and verified.';
+                    $msg = 'Payment account updated.';
                 } else {
                     $pdo->prepare("INSERT INTO user_payment_accounts (user_id, payment_method_id, account_details, is_verified) VALUES (?, ?, ?, 1)")
                         ->execute([$uid, $methodId, $details]);
-                    $msg = 'Payment account verified and saved.';
+                    $msg = 'Payment account saved.';
                 }
             }
         }
@@ -184,12 +164,7 @@ renderUserHeader('Bank & Earnings', 'bank');
 <?php if ($accounts): ?><div class="card"><h3 style="margin-bottom:10px;">My Payment Accounts</h3><?php foreach ($accounts as $a): ?><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;"><span><?= Security::e($a['method_name']) ?> — <?= Security::e($a['account_details']) ?></span><a class="btn-sm" href="?edit_account=<?= (int)$a['id'] ?>">Edit</a></div><?php endforeach; ?></div><?php endif; ?>
 
 <div class="card">
-  <h3 style="margin-bottom:12px;"><?= $editAcc ? 'Edit Payment Account (Email OTP Required)' : 'Add Payment Account (Email OTP Required)' ?></h3>
-  <form method="POST" style="margin-bottom:12px;">
-    <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
-    <input type="hidden" name="action" value="send_otp">
-    <button class="btn-sm" type="submit">1. Send Verification OTP to <?= Security::e($userEmail) ?></button>
-  </form>
+  <h3 style="margin-bottom:12px;"><?= $editAcc ? 'Edit Payment Account' : 'Add Payment Account' ?></h3>
   <form method="POST">
     <input type="hidden" name="_csrf" value="<?= Security::e($csrf) ?>">
     <input type="hidden" name="action" value="<?= $editAcc ? 'edit_bank' : 'save_bank' ?>">
@@ -201,8 +176,7 @@ renderUserHeader('Bank & Earnings', 'bank');
       </select>
     </div>
     <div id="bankMethodFields"></div>
-    <div style="margin-bottom:12px;"><label>Email OTP Code</label><input name="email_otp" placeholder="6-digit OTP" required></div>
-    <button class="btn-get">Verify & Save Account</button>
+    <button class="btn-get">Save Account</button>
   </form>
 </div>
 

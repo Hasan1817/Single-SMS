@@ -275,7 +275,9 @@ if (str_starts_with($route, 'api/')) {
             $st = $pdo->prepare("
                 SELECT r.id, r.name, r.prefix,
                   (SELECT COUNT(*) FROM numbers n
-                   WHERE n.country_id = r.country_id AND n.status = 'available'
+                   WHERE n.country_id = r.country_id
+                     AND ((n.status = 'available' AND n.last_used_at IS NULL)
+                          OR (n.status IN ('available','used','allocated') AND n.last_used_at <= datetime('now', '-6 hours')))
                      AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%'))) AS available_count
                 FROM cli_ranges r
                 WHERE r.country_id = ? AND r.status = 'active'
@@ -314,7 +316,7 @@ if (str_starts_with($route, 'api/')) {
         $offset = ($page - 1) * $perPage;
         $total = 0;
         try {
-            $cnt = $pdo->prepare("SELECT COUNT(*) FROM number_allocations WHERE user_id = ?");
+            $cnt = $pdo->prepare("SELECT COUNT(*) FROM number_allocations WHERE user_id = ? AND allocated_at > datetime('now', '-24 hours')");
             $cnt->execute([$uid]);
             $total = (int)$cnt->fetchColumn();
         } catch (Throwable $e) {}
@@ -331,7 +333,7 @@ if (str_starts_with($route, 'api/')) {
                 JOIN countries c ON c.id = n.country_id
                 JOIN operators o ON o.id = n.operator_id
                 LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
-                WHERE a.user_id = ?
+                WHERE a.user_id = ? AND a.allocated_at > datetime('now', '-24 hours')
                 ORDER BY a.id DESC
                 LIMIT {$perPage} OFFSET {$offset}
             ");
@@ -349,7 +351,7 @@ if (str_starts_with($route, 'api/')) {
                 JOIN numbers n ON n.id = a.number_id
                 JOIN countries c ON c.id = n.country_id
                 JOIN operators o ON o.id = n.operator_id
-                WHERE a.user_id = ?
+                WHERE a.user_id = ? AND a.allocated_at > datetime('now', '-24 hours')
                 ORDER BY a.id DESC
                 LIMIT {$perPage} OFFSET {$offset}
             ");
@@ -380,7 +382,6 @@ if (str_starts_with($route, 'api/')) {
             'total' => $total,
             'page' => $page,
             'per_page' => $perPage,
-            'cooldown_seconds' => NumberAllocationService::cooldownSeconds($uid),
         ]);
         exit;
     }
@@ -396,6 +397,6 @@ switch ($route) {
     case 'bank':         require __DIR__ . '/views/user/bank.php'; break;
     case 'transactions': require __DIR__ . '/views/user/transactions.php'; break;
     case 'invoice':      require __DIR__ . '/views/user/invoice.php'; break;
-    case 'notifications': require __DIR__ . '/views/user/notifications.php'; break;
+    case 'notifications': header('Location: ' . app_url('/dashboard')); break;
     default:             http_response_code(404); echo '404 - Page Not Found'; break;
 }

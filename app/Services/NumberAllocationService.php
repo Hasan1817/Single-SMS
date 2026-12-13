@@ -3,39 +3,8 @@ declare(strict_types=1);
 
 class NumberAllocationService
 {
-    /** Seconds a user must wait after taking one number before taking the next. */
-    public const CLAIM_COOLDOWN_SECONDS = 20;
-
-    /**
-     * Seconds left before this user may take another number (0 = may take now).
-     * Measured from the user's most recent allocation.
-     */
-    public static function cooldownSeconds(int $userId): int
-    {
-        $pdo = Database::getConnection();
-        try {
-            $st = $pdo->prepare("SELECT CAST((julianday('now') - julianday(MAX(allocated_at))) * 86400 AS INTEGER) AS since_last FROM number_allocations WHERE user_id = ?");
-            $st->execute([$userId]);
-            $since = $st->fetchColumn();
-            if ($since === false || $since === null) {
-                return 0;
-            }
-            $wait = self::CLAIM_COOLDOWN_SECONDS - (int)$since;
-            return $wait > 0 ? $wait : 0;
-        } catch (Throwable $e) {
-            return 0;
-        }
-    }
-
-    /** Shared cooldown refusal for both allocate paths. */
-    private static function cooldownRefusal(int $userId): ?array
-    {
-        $wait = self::cooldownSeconds($userId);
-        if ($wait <= 0) {
-            return null;
-        }
-        return ['ok' => false, 'message' => "Please wait {$wait} second(s) before taking another number.", 'wait_seconds' => $wait];
-    }
+    /** Hours after a number is taken before another user may reuse it. */
+    public const REUSE_AFTER_HOURS = 6;
 
     /**
      * ইউজারের জন্য ১টি Available নম্বর ২৪ ঘণ্টার জন্য Allocate করা
@@ -47,10 +16,6 @@ class NumberAllocationService
 
         // প্রথমে মেয়াদোত্তীর্ণ নম্বরগুলো রিলিজ করে নেওয়া
         self::releaseExpiredAllocations();
-
-        if ($refusal = self::cooldownRefusal($userId)) {
-            return $refusal;
-        }
 
         try {
             Database::beginImmediate($pdo);
@@ -81,8 +46,10 @@ class NumberAllocationService
             $numStmt = $pdo->prepare("
                 SELECT id, phone_number, local_number
                 FROM numbers
-                WHERE country_id = ? AND operator_id = ? AND status = 'available'
-                ORDER BY updated_at ASC, id ASC
+                WHERE country_id = ? AND operator_id = ?
+                  AND ((status = 'available' AND last_used_at IS NULL)
+                       OR (status IN ('available','used','allocated') AND last_used_at <= datetime('now', '-6 hours')))
+                ORDER BY (last_used_at IS NOT NULL) ASC, last_used_at ASC, id ASC
                 LIMIT 1
             ");
             $numStmt->execute([$countryId, $operatorId]);
@@ -94,7 +61,7 @@ class NumberAllocationService
             }
 
             // নম্বরের স্ট্যাটাস allocated করা
-            $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            $pdo->prepare("UPDATE numbers SET status = 'allocated', last_used_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                 ->execute([$number['id']]);
 
             // ২৪ ঘণ্টার রিজার্ভেশন তৈরি
@@ -124,10 +91,10 @@ class NumberAllocationService
     }
 
     /**
-     * Allocate ONE available number from a CLI Range for 24 hours.
-     * Numbers are one-time use: once taken by a user, a number is never
-     * given to anyone else again (it becomes 'used' when the reservation
-     * ends). Numbers added under the range match by cli_range_id; older
+     * Allocate ONE number from a CLI Range. Fresh (never used) numbers
+     * go first; when they run out, old numbers are reused in serial
+     * order 6 hours after they were last taken. Numbers added under
+     * the range match by cli_range_id; older
      * numbers without a range match by the range prefix.
      */
     public static function allocateNumberByRange(int $userId, int $agentId, int $rangeId, string $format = 'national'): array
@@ -136,10 +103,6 @@ class NumberAllocationService
         $format = ($format === 'remove_plus') ? 'remove_plus' : 'national';
 
         self::releaseExpiredAllocations();
-
-        if ($refusal = self::cooldownRefusal($userId)) {
-            return $refusal;
-        }
 
         try {
             Database::beginImmediate($pdo);
@@ -172,9 +135,11 @@ class NumberAllocationService
                 $numStmt = $pdo->prepare("
                     SELECT id, phone_number, local_number, cli_range_id
                     FROM numbers
-                    WHERE country_id = ? AND status = 'available'
+                    WHERE country_id = ?
+                      AND ((status = 'available' AND last_used_at IS NULL)
+                           OR (status IN ('available','used','allocated') AND last_used_at <= datetime('now', '-6 hours')))
                       AND (cli_range_id = ? OR (cli_range_id IS NULL AND REPLACE(REPLACE(phone_number, '+', ''), ' ', '') LIKE ? || '%'))
-                    ORDER BY updated_at ASC, id ASC
+                    ORDER BY (last_used_at IS NOT NULL) ASC, last_used_at ASC, id ASC
                     LIMIT 1
                 ");
                 $numStmt->execute([(int)$range['country_id'], $rangeId, (string)$range['prefix']]);
@@ -182,9 +147,11 @@ class NumberAllocationService
                 $numStmt = $pdo->prepare("
                     SELECT id, phone_number, local_number
                     FROM numbers
-                    WHERE country_id = ? AND status = 'available'
+                    WHERE country_id = ?
+                      AND ((status = 'available' AND last_used_at IS NULL)
+                           OR (status IN ('available','used','allocated') AND last_used_at <= datetime('now', '-6 hours')))
                       AND REPLACE(REPLACE(phone_number, '+', ''), ' ', '') LIKE ? || '%'
-                    ORDER BY updated_at ASC, id ASC
+                    ORDER BY (last_used_at IS NOT NULL) ASC, last_used_at ASC, id ASC
                     LIMIT 1
                 ");
                 $numStmt->execute([(int)$range['country_id'], (string)$range['prefix']]);
@@ -197,10 +164,10 @@ class NumberAllocationService
             }
 
             if ($hasRangeCol && empty($number['cli_range_id'])) {
-                $pdo->prepare("UPDATE numbers SET status = 'allocated', cli_range_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                $pdo->prepare("UPDATE numbers SET status = 'allocated', cli_range_id = ?, last_used_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     ->execute([$rangeId, $number['id']]);
             } else {
-                $pdo->prepare("UPDATE numbers SET status = 'allocated', updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+                $pdo->prepare("UPDATE numbers SET status = 'allocated', last_used_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
                     ->execute([$number['id']]);
             }
 
@@ -258,8 +225,9 @@ class NumberAllocationService
                 ->execute($allocIds);
 
             $inNum = implode(',', array_fill(0, count($numIds), '?'));
-            // One-time use: the number is finished forever, never re-allocated.
-            $pdo->prepare("UPDATE numbers SET status = 'used', updated_at = CURRENT_TIMESTAMP WHERE id IN ({$inNum}) AND status = 'allocated'")
+            // Back to available; the 6-hour reuse rule decides when it
+            // may be given again (fresh numbers always go first).
+            $pdo->prepare("UPDATE numbers SET status = 'available', updated_at = CURRENT_TIMESTAMP WHERE id IN ({$inNum}) AND status = 'allocated'")
                 ->execute($numIds);
 
             Database::commitTx($pdo);
