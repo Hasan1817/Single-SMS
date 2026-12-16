@@ -9,12 +9,7 @@ $countries = $pdo->query("SELECT id, name, calling_code FROM countries WHERE sta
 $allRanges = [];
 try {
     $allRanges = $pdo->query("
-        SELECT r.id, r.country_id, r.name,
-          (SELECT COUNT(*) FROM numbers n
-           WHERE n.country_id = r.country_id
-             AND ((n.status = 'available' AND n.last_used_at IS NULL)
-                  OR (n.status IN ('available','used','allocated') AND n.last_used_at <= datetime('now', '-6 hours')))
-             AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%'))) AS available_count
+        SELECT r.id, r.country_id, r.name
         FROM cli_ranges r
         WHERE r.status = 'active'
         ORDER BY r.name ASC
@@ -83,7 +78,7 @@ renderUserHeader('Dashboard', 'dashboard');
 <script>
 const CSRF = <?= json_encode($csrf) ?>;
 const COUNTRIES = <?= json_encode(array_map(static fn($c) => ['id' => (int)$c['id'], 'label' => $c['name'] . ' (' . $c['calling_code'] . ')'], $countries)) ?>;
-const RANGES = <?= json_encode(array_map(static fn($r) => ['id' => (int)$r['id'], 'country_id' => (int)$r['country_id'], 'label' => $r['name'] . ' (' . (int)$r['available_count'] . ' available)'], $allRanges)) ?>;
+const RANGES = <?= json_encode(array_map(static fn($r) => ['id' => (int)$r['id'], 'country_id' => (int)$r['country_id'], 'label' => $r['name']], $allRanges)) ?>;
 const getBtn = document.getElementById('getBtn');
 const getStatus = document.getElementById('getStatus');
 const bodyEl = document.getElementById('myNumbersBody');

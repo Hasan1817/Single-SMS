@@ -278,12 +278,7 @@ if (str_starts_with($route, 'api/')) {
         $cid = (int)($_GET['country_id'] ?? 0);
         try {
             $st = $pdo->prepare("
-                SELECT r.id, r.name, r.prefix,
-                  (SELECT COUNT(*) FROM numbers n
-                   WHERE n.country_id = r.country_id
-                     AND ((n.status = 'available' AND n.last_used_at IS NULL)
-                          OR (n.status IN ('available','used','allocated') AND n.last_used_at <= datetime('now', '-6 hours')))
-                     AND (n.cli_range_id = r.id OR (n.cli_range_id IS NULL AND REPLACE(REPLACE(n.phone_number, '+', ''), ' ', '') LIKE r.prefix || '%'))) AS available_count
+                SELECT r.id, r.name, r.prefix
                 FROM cli_ranges r
                 WHERE r.country_id = ? AND r.status = 'active'
                 ORDER BY r.name ASC
