@@ -493,3 +493,18 @@ select option { background: var(--card); color: var(--text); font-size: 15px; pa
 @media (max-width: 380px) {
   .get-grid { grid-template-columns: 1fr; }
 }
+
+
+/* Live Terminal: slide sideways on mobile, scrollbar hidden */
+.terminal-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+.terminal-scroll::-webkit-scrollbar { display: none; }
+
+/* Dropdown panel: clean format on mobile, list scrolls inside */
+.search-select-panel { max-width: 100%; box-sizing: border-box; }
+.search-select-list { scrollbar-width: none; }
+.search-select-list::-webkit-scrollbar { display: none; }
+@media (max-width: 640px) {
+  .search-select-panel { padding: 6px; }
+  .search-select-item { padding: 12px; font-size: 15px; }
+  .search-select-search { min-height: 42px; }
+}

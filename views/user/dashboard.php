@@ -70,9 +70,9 @@ renderUserHeader('Dashboard', 'dashboard');
   </div>
   <div class="table-wrap">
     <table>
-      <thead><tr><th>Number</th><th>OTP</th><th>Country / Range</th><th>Received</th></tr></thead>
+      <thead><tr><th>Number</th><th>OTP</th><th>Country / Range</th></tr></thead>
       <tbody id="myNumbersBody">
-        <tr><td colspan="4" style="color:var(--muted);font-size:13px;">Loading your numbers...</td></tr>
+        <tr><td colspan="3" style="color:var(--muted);font-size:13px;">Loading your numbers...</td></tr>
       </tbody>
     </table>
   </div>
@@ -114,7 +114,7 @@ function makeSearchSelect(boxId, placeholder, onSelect) {
 
   function render() {
     const q = search.value.trim().toLowerCase();
-    const shown = items.filter(it => q === '' || it.label.toLowerCase().includes(q));
+    const shown = (q === '' ? items.slice(0, 5) : items.filter(it => it.label.toLowerCase().includes(q)));
     list.innerHTML = shown.length
       ? shown.map(it => '<button type="button" class="search-select-item' + (String(it.id) === String(value) ? ' selected' : '') + '" data-id="' + it.id + '">' + esc(it.label) + '</button>').join('')
       : '<div class="search-select-empty">Nothing found</div>';
@@ -178,7 +178,8 @@ getBtn.addEventListener('click', async () => {
     const res = await fetch('<?= app_url('/api/get-number') ?>', { method: 'POST', body: fd });
     const data = await res.json();
     if (data.ok) {
-      getStatus.innerHTML = '<span style="color:#34d399;">Number Allocated: ' + esc(data.display) + '</span>';
+      copyText(data.display, 'Number'); // auto-copy, no second tap needed
+      getStatus.innerHTML = '<span style="color:#34d399;">Number Allocated & Copied: ' + esc(data.display) + '</span>';
       currentPage = 1; // newest number always on top
       loadMyNumbers();
     } else {
@@ -218,7 +219,7 @@ async function loadMyNumbers() {
     totalRecords = data.total || 0;
 
     if (items.length === 0) {
-      bodyEl.innerHTML = '<tr><td colspan="4" style="color:var(--muted);font-size:13px;">No numbers allocated yet. Select Country & CLI Range above and click GET.</td></tr>';
+      bodyEl.innerHTML = '<tr><td colspan="3" style="color:var(--muted);font-size:13px;">No numbers allocated yet. Select Country & CLI Range above and click GET.</td></tr>';
     } else {
       bodyEl.innerHTML = items.map(n => {
         const isNew = knownOtps[n.display_number] && knownOtps[n.display_number] !== (n.latest_otp || '') && n.latest_otp;
@@ -229,7 +230,6 @@ async function loadMyNumbers() {
             ? '<strong style="color:#10b981;font-size:16px;">' + esc(n.latest_otp) + '</strong> <button type="button" class="copy-btn" title="Copy OTP" onclick="copyText(\'' + esc(n.latest_otp) + '\', \'OTP\')">' + COPY_ICON + '</button>' + (isNew ? ' <span class="exp-badge">NEW SMS</span>' : '')
             : '<span style="color:var(--muted);">------</span>') + '</td>' +
           '<td>' + esc(n.country_name) + '<br><small style="color:var(--cyan);">' + esc(n.range_name || n.operator_name || '') + '</small></td>' +
-          '<td>' + esc(timeAgo(n.last_time || n.allocated_at)) + '</td>' +
         '</tr>';
       }).join('');
     }

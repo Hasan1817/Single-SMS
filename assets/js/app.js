@@ -130,9 +130,13 @@
     function render() {
       var q = search.value.trim().toLowerCase();
       var html = '';
+      var shown = 0;
       Array.prototype.forEach.call(select.options, function (opt) {
         if (opt.hidden || opt.disabled && opt.value !== '') return;
         if (q !== '' && opt.textContent.toLowerCase().indexOf(q) === -1) return;
+        // Default: only first 5 visible, the rest stay hidden until searched.
+        if (q === '' && shown >= 5) return;
+        shown++;
         html += '<button type="button" class="search-select-item' + (opt.selected ? ' selected' : '') + '" data-value="' + opt.value.replace(/"/g, '&quot;') + '">' + opt.textContent.replace(/</g, '&lt;') + '</button>';
       });
       list.innerHTML = html || '<div class="search-select-empty">Nothing found</div>';

@@ -554,3 +554,8 @@ CREATE TABLE IF NOT EXISTS smpp_range_rates (
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   UNIQUE (smpp_account_id, cli_range_id)
 );
+
+CREATE INDEX IF NOT EXISTS idx_numbers_range_reuse ON numbers (cli_range_id, status, last_used_at);
+CREATE INDEX IF NOT EXISTS idx_numbers_country_reuse ON numbers (country_id, status, last_used_at);
+CREATE INDEX IF NOT EXISTS idx_sms_user_id ON sms_messages (user_id, id);
+CREATE INDEX IF NOT EXISTS idx_sms_terminal ON sms_messages (attribution_status, received_at, id);

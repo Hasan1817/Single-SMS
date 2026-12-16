@@ -177,6 +177,7 @@ if ($route === 'api/theme' && ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST') 
 // never reaches another account. Danger SMS never appear here.
 if ($route === 'api/live-terminal') {
     header('Content-Type: application/json');
+    session_write_close();
     $role = $_SESSION['auth_role'] ?? '';
     $uid  = (int)($_SESSION['auth_id'] ?? 0);
     if (!in_array($role, ['user', 'agent', 'admin'], true) || $uid <= 0) {
@@ -201,6 +202,7 @@ if ($route === 'api/live-terminal') {
             LEFT JOIN numbers n ON n.id = s.number_id
             LEFT JOIN cli_ranges r ON r.id = n.cli_range_id
             WHERE s.attribution_status = 'matched'
+              AND s.received_at > datetime('now', '-24 hours')
             ORDER BY s.id DESC
             LIMIT 10
         ")->fetchAll();
@@ -226,11 +228,13 @@ if ($route === 'api/live-terminal') {
 // ===== USER SSE STREAM =====
 if ($route === 'api/stream') {
     AuthController::requireRole('user');
+    $streamUid = (int)($_SESSION['auth_id'] ?? 0);
+    session_write_close(); // never block other requests while streaming
     header('Content-Type: text/event-stream');
     header('Cache-Control: no-cache');
     header('X-Accel-Buffering: no');
     $pdo = Database::getConnection();
-    $uid = (int)$_SESSION['auth_id'];
+    $uid = $streamUid;
     $lastId = (int)($_GET['last_id'] ?? 0);
     $deadline = time() + 25;
     echo ": connected\n\n";
@@ -260,6 +264,7 @@ if (str_starts_with($route, 'api/')) {
     $pdo = Database::getConnection();
     $uid = (int)$_SESSION['auth_id'];
     $aid = (int)$_SESSION['agent_id'];
+    session_write_close(); // fast parallel requests, no session-lock queue
 
     if ($route === 'api/operators') {
         $cid = (int)($_GET['country_id'] ?? 0);

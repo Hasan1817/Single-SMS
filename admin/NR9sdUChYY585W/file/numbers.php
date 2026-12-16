@@ -75,14 +75,24 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                 $hasRangeCol = false;
             }
 
+            // Accept numbers in any common format (+880..., 00880...,
+            // 880..., 017..., with spaces/dashes/commas) and store them
+            // in one correct international format. Any quantity works.
+            $pdo->beginTransaction();
             foreach ($lines as $line) {
-                $raw = preg_replace('/[^0-9+]/', '', trim($line));
-                if (strlen($raw) < 7) { $invalid++; $rejectedLines[] = trim($line); continue; }
-                $intl = str_starts_with($raw, '+') ? $raw : '+' . $raw;
-                $digits = ltrim($intl, '+');
-                // Numbers must belong to the selected CLI Range prefix.
-                if (!str_starts_with($digits, (string)$range['prefix'])) { $invalid++; $rejectedLines[] = trim($line); continue; }
-                $local = str_starts_with($digits, $codeClean) ? substr($digits, strlen($codeClean)) : $digits;
+                $digits = preg_replace('/[^0-9]/', '', trim($line));
+                if (str_starts_with($digits, '00')) {
+                    $digits = substr($digits, 2);
+                }
+                if (str_starts_with($digits, '0')) {
+                    $digits = $codeClean . substr($digits, 1);
+                }
+                if (!str_starts_with($digits, $codeClean)) {
+                    $digits = $codeClean . $digits;
+                }
+                if (strlen($digits) < 7) { $invalid++; $rejectedLines[] = trim($line); continue; }
+                $intl = '+' . $digits;
+                $local = substr($digits, strlen($codeClean));
 
                 if ($hasRangeCol) {
                     $insertStmt->execute([$op['provider_id'], $op['country_id'], $op['id'], $batchId, $rangeId, $intl, $local]);
@@ -91,6 +101,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && Security::verifyCsrf($_POST['_csrf'
                 }
                 if ($insertStmt->rowCount() > 0) { $imported++; } else { $dup++; $rejectedLines[] = trim($line); }
             }
+            $pdo->commit();
 
             $pdo->prepare("UPDATE number_upload_batches SET imported_count=?, duplicate_count=?, invalid_count=? WHERE id=?")
                 ->execute([$imported, $dup, $invalid, $batchId]);
